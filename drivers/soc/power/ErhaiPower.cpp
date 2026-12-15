@@ -9,6 +9,7 @@
 #include "UsbcPan.h"
 #include "ChargeModel.h"
 #include "ChargeControls.h"
+#include "AppleSMCChargeLimit.h"
 #include "PumpLink.h"
 #include "PenLink.h"
 #include "UsbcWake.h"
@@ -886,12 +887,92 @@ static bool start(IOService *service) {
 }
 }
 
+// Draft: opt-in while the native service's other clients and CHLS flags are verified.
+class ErhaiSMCChargeClient : public IOUserClient {
+    OSDeclareDefaultStructors(ErhaiSMCChargeClient)
+public:
+    IOReturn clientClose() override {
+        terminate();
+        return kIOReturnSuccess;
+    }
+    IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
+                            IOExternalMethodDispatch *, OSObject *, void *) override {
+        using namespace erhaipower::apple_smc;
+        if (callerPrivilege(current_task()) != CallerPrivilege::Root) return kIOReturnNotPrivileged;
+        if (!args || isInactive() || args->scalarInputCount || args->scalarOutputCount ||
+            args->structureInputDescriptor || args->structureOutputDescriptor)
+            return kIOReturnBadArgument;
+        if (selector == 0 || selector == 1)
+            return args->structureInputSize || args->structureOutputSize ? kIOReturnBadArgument : kIOReturnSuccess;
+        if (selector != 2 || !args->structureOutput || args->structureOutputSize != packetSize)
+            return kIOReturnUnsupported;
+
+        const Request request = decode(static_cast<const uint8_t *>(args->structureInput), args->structureInputSize);
+        if (request.action == Action::Unsupported) return kIOReturnUnsupported;
+        auto *smc = getProvider();
+        auto *power = smc ? smc->getProvider() : nullptr;
+        if (!power || power->isInactive()) return kIOReturnOffline;
+        auto *response = static_cast<uint8_t *>(args->structureOutput);
+        bzero(response, packetSize);
+        if (request.action == Action::KeyInfo) {
+            // powerd consumes dataSize from the key-info reply before writing CHLS.
+            response[keyInfo] = 2;
+            return kIOReturnSuccess;
+        }
+        OSDictionary *properties = OSDictionary::withCapacity(1);
+        OSNumber *limit = OSNumber::withNumber(request.limit, 32);
+        if (!properties || !limit) {
+            OSSafeReleaseNULL(properties);
+            OSSafeReleaseNULL(limit);
+            return kIOReturnNoMemory;
+        }
+        const bool inserted = properties->setObject("erhai-charge-limit", limit);
+        limit->release();
+        IOReturn result = inserted ? power->setProperties(properties) : kIOReturnNoMemory;
+        properties->release();
+        return result;
+    }
+};
+OSDefineMetaClassAndStructors(ErhaiSMCChargeClient, IOUserClient)
+
+// IOKit matches this class name from Apple's powerd. No other SMC keys are implemented.
+class AppleSMC : public IOService {
+    OSDeclareDefaultStructors(AppleSMC)
+public:
+    IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties,
+                           IOUserClient **handler) override {
+        if (!handler) return kIOReturnBadArgument;
+        *handler = nullptr;
+        if (type != 1) return kIOReturnUnsupported;
+        if (callerPrivilege(task) != CallerPrivilege::Root) return kIOReturnNotPrivileged;
+        auto *client = OSTypeAlloc(ErhaiSMCChargeClient);
+        if (!client) return kIOReturnNoMemory;
+        if (!client->initWithTask(task, security, type, properties) || !client->attach(this)) {
+            client->release();
+            return kIOReturnError;
+        }
+        if (!client->start(this)) {
+            client->detach(this);
+            client->release();
+            return kIOReturnError;
+        }
+        *handler = client;
+        return kIOReturnSuccess;
+    }
+};
+OSDefineMetaClassAndStructors(AppleSMC, IOService)
+
 class ErhaiPower : public IOService {
     OSDeclareDefaultStructors(ErhaiPower)
+    AppleSMC *smcBridge = nullptr;
 public:
     void stop(IOService *provider) override {
         // The worker returns to 5 V and drops its sleep assertion on its next decision.
         __atomic_store_n(&erhaipower::pdStop, true, __ATOMIC_RELAXED);
+        if (smcBridge) {
+            smcBridge->terminate(kIOServiceSynchronous);
+            OSSafeReleaseNULL(smcBridge);
+        }
         IOService::stop(provider);
     }
     IOReturn setProperties(OSObject *properties) override {
@@ -914,7 +995,23 @@ public:
         return kIOReturnSuccess;
     }
     bool start(IOService *provider) override {
-        return IOService::start(provider) && erhaipower::start(this);
+        if (!IOService::start(provider) || !erhaipower::start(this)) return false;
+        uint32_t enable = 0;
+        if (PE_parse_boot_argn("erhai-smc-charge-limit-prototype", &enable, sizeof(enable)) && enable == 1) {
+            auto *bridge = OSTypeAlloc(AppleSMC);
+            if (bridge) {
+                if (bridge->init() && bridge->attach(this)) {
+                    if (bridge->start(this)) {
+                        smcBridge = bridge;
+                        bridge->registerService();
+                        return true;
+                    }
+                    bridge->detach(this);
+                }
+                bridge->release();
+            }
+        }
+        return true;
     }
 };
 OSDefineMetaClassAndStructors(ErhaiPower, IOService)

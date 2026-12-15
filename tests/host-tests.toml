@@ -628,6 +628,11 @@ c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "power-apple-smc-charge-limit"
+paths = ["drivers/soc/power/AppleSMCChargeLimit.h", "drivers/soc/power/ErhaiPower.cpp", "drivers/soc/power/tests/apple_smc_charge_limit.cpp"]
+run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all drivers/soc/power/tests/apple_smc_charge_limit.cpp -o $OUT/t && $OUT/t"
+
+[[test]]
 name = "power-pen-link"
 paths = ["drivers/soc/power/PenLink.h", "drivers/soc/power/ErhaiPower.cpp", "drivers/soc/power/tests/pen_link.cpp"]
 run = "c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power drivers/soc/power/tests/pen_link.cpp -o $OUT/t && $OUT/t"
