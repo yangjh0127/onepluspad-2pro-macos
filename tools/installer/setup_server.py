@@ -214,7 +214,15 @@ class Server(tablet.Events):
         layout = probe.installed_layout()
         systems = list(LAYOUT_SYSTEMS[layout]) if layout else ['android'] + (
             ['linux'] if probe.existing == 'linux' else [])
-        version = (self.esp.get('version') or {}).get('version') if layout else None
+        installed = None
+        if layout:
+            installed = dict(version=(self.esp.get('version') or {}).get('version'), layout=layout)
+            try:
+                product, build = probe.installed_macos_version(probe.live_system())
+            except (OSError, RuntimeError, ValueError):
+                pass  # the update action reports the specific read failure before confirmation
+            else:
+                installed['macos'] = f'{product} ({build})' if product else build
         modes = probe.modes(self.esp)
         meminfo = probe.path('/proc/meminfo')
         ram = int(meminfo.read_text().split()[1]) * 1024 if meminfo.is_file() else 0
@@ -224,7 +232,7 @@ class Server(tablet.Events):
                       charging=charging, unlocked=probe.fb.variable('unlocked') == 'yes', systems=systems)
         return dict(screen='welcome', device=device, version=self.release.get('version'),
                     macos=self.release.get('macos'),
-                    installed=dict(version=version, layout=layout) if layout else None, modes=modes)
+                    installed=installed, modes=modes)
 
     def layouts(self):
         probe = self.probe
@@ -322,6 +330,7 @@ class Server(tablet.Events):
             {'linux'} if probe.existing == 'linux' else set())
         layout = self.layout or installed
         keep, erase = [], []
+        upgrade = None
         if self.mode == 'install':
             erase = ['android_data'] + [f'{s}_data' for s in ('linux', 'macos') if s in had]
             keep = ['android_system'] if 'android' in LAYOUT_SYSTEMS[layout] else []
@@ -332,6 +341,10 @@ class Server(tablet.Events):
                     if s in had]
             table = probe.table
         elif self.mode == 'update':
+            try:
+                upgrade = probe.upgrade_preflight()
+            except (OSError, ValueError) as error:
+                return dict(screen='error', step='check', detail=str(error), log=None)
             keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'),
                                    ('macos', 'macos_data')) if s in had]
             table = probe.table
@@ -345,8 +358,11 @@ class Server(tablet.Events):
                     sizes.append([system, size // GIB])
         progress = self.new_progress()
         seconds = sum(progress.total[n] / nominal_rate(n) for n in progress.steps)
-        return dict(screen='confirm', erase=erase, keep=keep, sizes=sizes, minutes=max(1, round(seconds / 60)),
-                    reserved=self.reserved(layout))
+        message = dict(screen='confirm', erase=erase, keep=keep, sizes=sizes, minutes=max(1, round(seconds / 60)),
+                       reserved=self.reserved(layout))
+        if upgrade is not None:
+            message['upgrade'] = upgrade
+        return message
 
     def reserved(self, layout):
         """The systems whose partitions an installation creates empty, for their own projects to install."""
@@ -456,7 +472,12 @@ class Server(tablet.Events):
                 self.send(self.layouts())
             elif self.mode == 'update':
                 self.layout = self.probe.installed_layout()
-                self.send(self.wifi(networks=self.scan()) if not self.online() else self.confirm())
+                confirmation = self.confirm()
+                upgrade = confirmation.get('upgrade', {})
+                if (confirmation['screen'] == 'confirm' and upgrade['source_build'] == upgrade['target_build']
+                        and not self.online()):
+                    confirmation = self.wifi(networks=self.scan())
+                self.send(confirmation)
             else:
                 self.send(self.confirm())
         elif kind == 'layout':
@@ -468,6 +489,11 @@ class Server(tablet.Events):
         elif kind == 'wifi_connect':
             self.connect(action['ssid'], action.get('psk', ''), action.get('proxy', ''))
         elif kind == 'confirm' and screen == 'confirm':
+            upgrade = self.current().get('upgrade')
+            if upgrade is not None and upgrade['source_build'] != upgrade['target_build']:
+                self.send(dict(screen='error', step='check',
+                               detail='Read-only preflight complete. Upgrade execution is unavailable.', log=None))
+                return
             self.worker = threading.Thread(target=self.run, daemon=True)
             self.worker.start()
         elif kind in ('back', 'retry'):

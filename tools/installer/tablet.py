@@ -13,11 +13,13 @@ differently:
   carries the installer and its boot menu entry.
 """
 import argparse
+import base64
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import runpy
 import shlex
@@ -56,6 +58,7 @@ REGIONS = {
 }
 ASSEMBLY = REPO / 'tools/build-support/tablet.py'
 RELEASE = Path('/opt/erhai/release.json')
+UPGRADE_PROTOCOL = 1
 
 
 def recipe(region):
@@ -537,8 +540,121 @@ class TabletInstaller(main.Installer):
         print('Installation written; boot_a written last and read back.', flush=True)
         self.fb.run('reboot')
 
+    def live_system(self):
+        disk = main.system_disk
+        pages = disk.store_pages(self.table.part(MACOS_NAME).size)
+        return disk.SystemUpdate(self.read_macos, pages)
+
+    def system_mapping(self, system, device):
+        """Device-mapper sectors of the main APFS container, including zero-filled store holes."""
+        store = system.store
+        first = system.first
+        sectors = main.system_disk.PAGE // 512
+        position = first
+        # Bound the integer bitmap scans to one bitmap page at a time.
+        for index in range(first // 8, (store.pages + 7) // 8, main.system_disk.PAGE):
+            chunk = store.bitmap[index:index + main.system_disk.PAGE]
+            base = index * 8
+            bits = min(len(chunk) * 8, store.pages - base)
+            for offset, count in system.tools.zero_runs(chunk, bits):
+                start = max(position, base + offset)
+                end = base + offset + count
+                if end <= start:
+                    continue
+                if start > position:
+                    yield (f'{(position - first) * sectors} {(start - position) * sectors} '
+                           f'linear {device} {store.block(position) * sectors}')
+                yield f'{(start - first) * sectors} {(end - start) * sectors} zero'
+                position = end
+        if position < store.pages:
+            yield (f'{(position - first) * sectors} {(store.pages - position) * sectors} '
+                   f'linear {device} {store.block(position) * sectors}')
+
+    def installed_macos_version(self, system):
+        """Read the Apple version and build through a read-only view of the sparse store."""
+        partition = self.table.part(MACOS_NAME)
+        device = CFG['disk'] + str(partition.number)
+        name = 'erhai-system-' + uuid.uuid4().hex
+        dmsetup = '/usr/sbin/dmsetup'
+        table = ('\n'.join(self.system_mapping(system, device)) + '\n').encode()
+        try:
+            self.channel.run(
+                'set -e; test -d /sys/module/apfs || insmod /lib/modules/apfs.ko; '
+                'test -d /sys/module/dm_mod || insmod /lib/modules/dm-mod.ko; '
+                'test -d /sys/module/dm_zero || insmod /lib/modules/dm-zero.ko; '
+                f"printf 'READY\\n'; {dmsetup} create {name} --readonly --noudevsync", data=table, quiet=True)
+            try:
+                minor = self.channel.run(f'{dmsetup} info -c --noheadings -o minor {name}', quiet=True)
+                need(minor.isdecimal(), 'Cannot locate the read-only System mapping')
+                data = self.channel.run(
+                    'set -e; root=$(mktemp -d /run/erhai-system.XXXXXX); mounted=; '
+                    """trap '[ -z "$mounted" ] || umount "$root"; rmdir "$root"' EXIT; """
+                    f'mount -t apfs -o ro,vol=0 /dev/dm-{minor} "$root"; mounted=yes; '
+                    'base64 "$root/System/Library/CoreServices/SystemVersion.plist"', quiet=True)
+                version = plistlib.loads(base64.b64decode(data))
+            finally:
+                self.channel.run(f'{dmsetup} remove {name} --noudevsync', quiet=True)
+        except (RuntimeError, OSError, ValueError, plistlib.InvalidFileException) as error:
+            raise ValueError(f'Cannot confirm the installed macOS build: {error}') from None
+        build = version.get('ProductBuildVersion') if isinstance(version, dict) else None
+        need(isinstance(build, str) and build.strip(), 'Cannot confirm the installed macOS build')
+        product = version.get('ProductVersion')
+        return (product if isinstance(product, str) else '', build)
+
+    def upgrade_preflight(self):
+        """Identify the live macOS build and inspect an image-bound cross-build path."""
+        release = json.loads(RELEASE.read_text()) if RELEASE.is_file() else {}
+        target_build = release.get('macos_build')
+        target_release = release.get('version')
+        need(isinstance(target_build, str) and target_build and isinstance(target_release, str) and target_release,
+             'Cannot confirm the macOS build bound to this installer')
+        layout = self.installed_layout()
+        need(layout is not None, 'macOS is not installed here')
+
+        disk = main.system_disk
+        system = self.live_system()
+        _, source_build = self.installed_macos_version(system)
+        result = dict(source_build=source_build, target_build=target_build, target_release=target_release)
+        if source_build == target_build:
+            return result
+
+        records = release.get('upgrade_paths')
+        need(records is not None, 'This installer has no approved cross-build upgrade paths')
+        need(isinstance(records, list) and all(isinstance(record, dict) for record in records),
+             'Invalid installer upgrade manifest')
+        target_inputs = release.get('target_inputs')
+        need(isinstance(target_inputs, dict) and {'apple.lock.toml', 'kernel-build.lock.toml'} <= target_inputs.keys()
+             and all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value)
+                     for value in target_inputs.values()), 'Cannot confirm the installer input digests')
+        installed = self.read_esp().get('version')
+        need(isinstance(installed, dict) and isinstance(installed.get('version'), str),
+             'Cannot read the installed project version')
+        source_uuid = system.system(system.installed)[0]
+        expected = dict(source_build=source_build, source_system_uuid=source_uuid, source_version=installed['version'],
+                        target_build=target_build, target_release=target_release, model=self.model['name'],
+                        layout=layout, protocol=UPGRADE_PROTOCOL, target_inputs=target_inputs)
+        paths = [record for record in records if all(record.get(key) == value for key, value in expected.items())]
+        need(len(paths) == 1, 'Expected one approved upgrade path for the installed system and this Release')
+        path = paths[0]
+        required = path.get('apfs_bytes')
+        need(type(path['protocol']) is int and type(required) is int and required > 0,
+             'Invalid cross-build APFS space requirement')
+        try:
+            transaction = system.tools.Transaction(system.live)
+            available = sum(count for _, count in transaction.free_runs()) * disk.PAGE
+        except SystemExit as error:
+            raise ValueError(f'Cannot confirm free APFS space: {error}') from None
+        need(available >= required, f'APFS needs {required} bytes for the new volumes; {available} bytes free')
+        return dict(result, apfs_required_bytes=required, apfs_available_bytes=available)
+
     def update(self):
         self.events.step('check')
+        upgrade = self.upgrade_preflight()
+        if upgrade['source_build'] != upgrade['target_build']:
+            raise ValueError(
+                f"macOS {upgrade['source_build']} to {upgrade['target_build']} ({upgrade['target_release']}): "
+                f"APFS needs {upgrade['apfs_required_bytes']} bytes, {upgrade['apfs_available_bytes']} bytes free. "
+                "Staging has not been verified; upgrade execution is unavailable.")
         self.check_power()
         self.assembly()['preflight']()
         layout = self.installed_layout()

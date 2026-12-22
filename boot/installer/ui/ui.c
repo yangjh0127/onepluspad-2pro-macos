@@ -344,14 +344,16 @@ static const char *systems_text(const cJSON *arr, char *buf, size_t n)
 }
 
 /* "android-linux-macos" -> "Android + Ubuntu + macOS" */
-static const char *layout_text(const char *id, char *buf, size_t n)
+static const char *layout_text(const char *id, const char *macos, char *buf, size_t n)
 {
     char tmp[128];
     snprintf(tmp, sizeof tmp, "%s", id ? id : "");
     buf[0] = 0;
     for (char *save = NULL, *p = strtok_r(tmp, "-", &save); p; p = strtok_r(NULL, "-", &save)) {
         size_t len = strlen(buf);
-        snprintf(buf + len, n - len, "%s%s", len ? " + " : "", name_of(SYSTEM_NAMES, p));
+        const char *version = macos && *macos && !strcmp(p, "macos") ? macos : "";
+        snprintf(buf + len, n - len, "%s%s%s%s", len ? " + " : "", name_of(SYSTEM_NAMES, p),
+                 *version ? " " : "", version);
     }
     return buf;
 }
@@ -391,7 +393,7 @@ static void build_welcome(const cJSON *m)
     } else {
         text(left, T(S_MAINTAIN), F128, C_FG, 1560);
         snprintf(a, sizeof a, T(S_INSTALLED), jstr(installed, "version") ? jstr(installed, "version") : "",
-                 layout_text(jstr(installed, "layout"), b, sizeof b));
+                 layout_text(jstr(installed, "layout"), jstr(installed, "macos"), b, sizeof b));
         text(left, a, F44, C_MUTED, 0);
         snprintf(a, sizeof a, T(S_THIS_RELEASE), version, macos);
         text(left, a, F44, C_MUTED, 0);
@@ -487,7 +489,7 @@ static void build_layouts(const cJSON *m)
                              sel ? C_SEL : C_IDLE, sel ? C_BDR_SEL : C_BDR, sel ? 5 : 2, 32);
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, on_layout, LV_EVENT_CLICKED, (void *)id);
-        l = text(card, layout_text(id, b, sizeof b), F64, C_FG, 0);
+        l = text(card, layout_text(id, NULL, b, sizeof b), F64, C_FG, 0);
         lv_obj_set_pos(l, 64, 56);
 
         const cJSON *parts = cJSON_GetObjectItemCaseSensitive(opt, "parts"), *p;
@@ -848,6 +850,21 @@ static void build_confirm(const cJSON *m)
     lv_obj_align(card, LV_ALIGN_CENTER, 0, 10);
     text(card, T(S_CONFIRM_TITLE), F96, C_FG, 0);
     box(card, 0, 0, 1, 20, -1, -1, 0, 0);
+    const cJSON *upgrade = cJSON_GetObjectItemCaseSensitive(m, "upgrade");
+    if (upgrade) {
+        const char *source = jstr(upgrade, "source_build");
+        const char *target = jstr(upgrade, "target_build");
+        const char *release = jstr(upgrade, "target_release");
+        snprintf(a, sizeof a, "macOS %s → %s · %s", source ? source : "", target ? target : "",
+                 release ? release : "");
+        text(card, a, F44, C_FG, 1708);
+        if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(upgrade, "apfs_required_bytes"))) {
+            snprintf(a, sizeof a, "APFS %.2f / %.2f GiB",
+                     jnum(upgrade, "apfs_required_bytes", 0) / 1073741824.0,
+                     jnum(upgrade, "apfs_available_bytes", 0) / 1073741824.0);
+            text(card, a, F44, C_MUTED, 1708);
+        }
+    }
     const cJSON *erase = cJSON_GetObjectItemCaseSensitive(m, "erase");
     if (cJSON_GetArraySize(erase)) {
         text(card, T(S_ERASE), F44, C_AMBER, 0);

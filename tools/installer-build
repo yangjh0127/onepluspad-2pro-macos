@@ -37,6 +37,7 @@ PRODUCT_CACHE = runpy.run_path(str(REPO / 'tools/build-support/product_cache.py'
 STDLIB_DROP = ('test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'lib2to3', 'pydoc_data', 'unittest',
                'config-3.12-aarch64-linux-gnu', 'venv', 'distutils')
 PROGRAMS = {
+    'usr/sbin/dmsetup': 'dmsetup',
     'sbin/sgdisk': 'sgdisk', 'usr/sbin/mke2fs': 'mke2fs', 'usr/sbin/e2fsck': 'e2fsck', 'usr/sbin/resize2fs': 'resize2fs',
     'usr/sbin/tune2fs': 'tune2fs', 'usr/sbin/dumpe2fs': 'dumpe2fs', 'usr/sbin/mkfs.fat': 'mkfs.fat',
     'usr/sbin/fsck.fat': 'fsck.fat', 'usr/sbin/fatlabel': 'fatlabel',
@@ -52,7 +53,7 @@ APPLETS = ('sh mount umount mkdir ln cat sed head tail tr awk sleep sync stty wa
            'sha256sum stat cp mv rm printf reboot poweroff insmod rmmod lsmod readlink ls ip udhcpc date chown du '
            'env grep cut wc kill ps pidof dmesg chmod touch mktemp unxz timeout hexdump find sort uniq df free').split()
 # Kernel modules this environment loads, built from the released kernel's source and configuration.
-MODULES = ('drivers/soc/qcom/socinfo.ko',)
+MODULES = ('drivers/soc/qcom/socinfo.ko', 'drivers/md/dm-mod.ko', 'drivers/md/dm-zero.ko')
 # Kconfig symbols that record a capability of the build host, not of the kernel, and may differ in the module tree:
 # CC_CAN_LINK (the cross compiler links a user program; only samples and user programs depend on it) and
 # OPENSSL_SUPPORTS_ML_DSA (the host's openssl makes ML-DSA keys; only module signing, which the kernel has off).
@@ -60,6 +61,7 @@ HOST_SYMBOLS = ('CONFIG_CC_CAN_LINK', 'CONFIG_OPENSSL_SUPPORTS_ML_DSA')
 # The image check runs every program of the environment: the arguments that make it print its version or usage, and a
 # text of that output. A program missing here fails the check.
 PROBES = {
+    'dmsetup': (['--help'], 'Usage:'),
     'busybox': (['--help'], 'BusyBox v'), 'sgdisk': (['--version'], 'GPT fdisk'), 'mke2fs': (['-V'], 'mke2fs 1.'),
     'e2fsck': (['-V'], 'e2fsck 1.'), 'resize2fs': ([], 'resize2fs 1.'), 'tune2fs': ([], 'tune2fs 1.'),
     'dumpe2fs': (['-V'], 'dumpe2fs 1.'), 'mkfs.fat': (['--help'], 'Usage:'), 'fsck.fat': (['--help'], 'Usage:'),
@@ -436,11 +438,19 @@ def native(work):
     pin = tomllib.loads((REPO / 'pins/kernel-build.lock.toml').read_text())['desktop_collection']['build']
     product = tomllib.loads((REPO / 'pins/apple.lock.toml').read_text())['source'][pin]['product']
     release = (REPO / 'VERSION').read_text().strip()
-    (root / 'opt/erhai/release.json').write_text(json.dumps(dict(
-        version=release, macos=f'{product.removeprefix("macOS ")} ({pin})',
-        assets=f'{options["release_base"]}/v{release}')) + '\n')
-    if (work / 'prebuilt.sha256').is_file():
-        shutil.copyfile(work / 'prebuilt.sha256', root / 'opt/erhai/prebuilt.sha256')
+    release_metadata = dict(version=release, macos_build=pin, macos=f'{product.removeprefix("macOS ")} ({pin})',
+                            assets=f'{options["release_base"]}/v{release}')
+    inputs = {name: hashlib.sha256((REPO / 'pins' / name).read_bytes()).hexdigest()
+              for name in ('apple.lock.toml', 'kernel-build.lock.toml')}
+    sums = work / 'prebuilt.sha256'
+    if sums.is_file():
+        inputs['prebuilt.sha256'] = hashlib.sha256(sums.read_bytes()).hexdigest()
+    release_metadata['target_inputs'] = inputs
+    if options.get('upgrade_paths') is not None:
+        release_metadata['upgrade_paths'] = options['upgrade_paths']
+    (root / 'opt/erhai/release.json').write_text(json.dumps(release_metadata) + '\n')
+    if sums.is_file():
+        shutil.copyfile(sums, root / 'opt/erhai/prebuilt.sha256')
     board = REPO / 'boards/erhai/board.toml'
     config = tomllib.loads(board.read_text())['installer']
     hook = runpy.run_path(str(REPO / 'tools/boot-hook.py'))
@@ -511,7 +521,7 @@ def source_files():
     return sorted(set(files))
 
 
-def installer_version(session_seconds, prebuilt_sums=None, release_base=None):
+def installer_version(session_seconds, prebuilt_sums=None, release_base=None, upgrade_paths=None):
     """Content key covering every pin, board field and file that shapes installer.img. The commit the image records is
     left out: the files it is built from are hashed, so a documentation-only commit keeps a release's installer."""
     pin = tomllib.loads((REPO / 'pins/kernel-build.lock.toml').read_text())
@@ -529,6 +539,7 @@ def installer_version(session_seconds, prebuilt_sums=None, release_base=None):
         'prebuilt': hashlib.sha256(Path(prebuilt_sums).read_bytes()).hexdigest() if prebuilt_sums else None,
         'apfsprogs': tools['apfsprogs'],
         'release_base': release_base,
+        'upgrade_paths': upgrade_paths,
     }
     state = hashlib.sha256(json.dumps(meta, sort_keys=True).encode())
     paths = [REPO / 'tools/installer-build', REPO / 'boot/installer', *source_files()]
@@ -546,13 +557,22 @@ def main():
     p.add_argument('--prebuilt-sums', type=Path, help="this release's PREBUILT-SHA256SUMS, for /opt/erhai/prebuilt.sha256")
     p.add_argument('--release-base', metavar='URL', help='where the environment fetches this version\'s release assets '
                    '(URL/vVERSION/NAME) instead of the GitHub release, to try an unpublished version')
+    p.add_argument('--upgrade-paths', type=Path, help='embed a JSON array of upgrade paths for this installer Release')
     args = p.parse_args()
+    upgrade_paths = None
+    if args.upgrade_paths:
+        try:
+            upgrade_paths = json.loads(args.upgrade_paths.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as error:
+            p.error(f'invalid upgrade paths: {error}')
+        if not isinstance(upgrade_paths, list) or not all(isinstance(path, dict) for path in upgrade_paths):
+            p.error('upgrade paths must be a JSON array of objects')
     if args.session_seconds <= 0:
         p.error('RAM installer needs a finite positive recovery deadline')
     work = args.output.resolve()
     work.mkdir(parents=True, exist_ok=True)
     inputs_dir = args.inputs.resolve()
-    key = installer_version(args.session_seconds, args.prebuilt_sums, args.release_base)
+    key = installer_version(args.session_seconds, args.prebuilt_sums, args.release_base, upgrade_paths)
     stamp = work / '.installer-version'
     sealed = work / 'installer.img'
     esp_items = [f'esp/{n}' for n in ('Image', 'initramfs.img', 'erhai.dtb', 'cmdline')]
@@ -609,7 +629,7 @@ def main():
         (stage / 'options.json').write_text(json.dumps(dict(
             session_seconds=args.session_seconds, version=linux['version'], addresses=linux['addresses'],
             boot_bytes=build['boot_board']()['boot_bytes'], jobs=int(jobs), revision=revision(),
-            sources=[path.relative_to(REPO).as_posix() for path in source_files()],
+            sources=[path.relative_to(REPO).as_posix() for path in source_files()], upgrade_paths=upgrade_paths,
             release_base=args.release_base or
             runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))['DEFAULT_RELEASE_BASE'])))
         image = build['container_image'](inputs_dir, stage)

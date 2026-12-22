@@ -354,7 +354,9 @@ class TabletFlows(unittest.TestCase):
         return app
 
     def run_installer(self, app):
-        with contextlib.redirect_stdout(self.log):
+        # The install fixtures use synthetic partition files; policy is exercised separately with a live-volume stub.
+        known = dict(source_build='fixture', target_build='fixture', target_release='fixture-release')
+        with contextlib.redirect_stdout(self.log), mock.patch.object(app, 'upgrade_preflight', return_value=known):
             app.run()
 
     def esp_files(self, t):
@@ -619,6 +621,128 @@ class TabletFlows(unittest.TestCase):
         self.assertIn('reinstall-macos', app.modes(esp=from_computer))
         self.assertIn('update', app.modes(esp=dict(from_computer, scan=True)))
 
+    def test_configured_cross_build_update_preflights_without_writing(self):
+        t, _ = self.install('android-macos')
+        app = self.installer(t, 'update')
+        app.connect()
+        page = main.system_disk.PAGE
+        target_inputs = {'apple.lock.toml': 'a' * 64, 'kernel-build.lock.toml': 'b' * 64}
+        record = dict(source_system_uuid='system-fixture', source_build='fixture-source',
+                      source_version=app.read_esp()['version']['version'], target_build='fixture-new',
+                      target_release='fixture-release', model=app.model['name'], layout='android-macos',
+                      protocol=1, apfs_bytes=2 * page, target_inputs=target_inputs)
+        release = t.root / 'release.json'
+        metadata = dict(version='fixture-release', macos_build='fixture-new', upgrade_paths=[record],
+                        target_inputs=target_inputs)
+        system = mock.Mock()
+        system.system.return_value = {0: 'system-fixture'}
+        system.tools.Transaction.return_value.free_runs.return_value = [(8, 2)]
+        before = self.esp_files(t)
+        t.events.clear()
+        with mock.patch.object(tablet, 'RELEASE', release), \
+                mock.patch.object(main.system_disk, 'SystemUpdate', return_value=system), \
+                mock.patch.object(app, 'installed_macos_version', return_value=('fixture', 'fixture-source')) as apple_build, \
+                mock.patch.object(app, 'assembly', side_effect=AssertionError('assembly ran')):
+            release.write_text(json.dumps(metadata))
+            result = app.upgrade_preflight()
+            self.assertEqual(result['target_build'], 'fixture-new')
+            self.assertEqual(result['apfs_available_bytes'], 2 * page)
+            messages = []
+            server = setup.Server(messages.append, mark=lambda: None)
+            server.probe, server.mode = app, 'update'
+            server.esp = app.read_esp()
+            self.assertEqual(server.welcome()['installed']['macos'], 'fixture (fixture-source)')
+            server.online = mock.Mock(side_effect=AssertionError('preflight attempted Wi-Fi'))
+            server.dispatch({'action': 'mode', 'value': 'update'})
+            confirm = json.loads(messages[-1])
+            self.assertEqual(confirm['screen'], 'confirm')
+            self.assertEqual(confirm['upgrade'], result)
+            self.assertEqual(confirm['erase'], [])
+            server.send(confirm)
+            server.dispatch({'action': 'confirm'})
+            self.assertIsNone(server.worker)
+            self.assertEqual(json.loads(messages[-1])['screen'], 'error')
+            self.assertIsNone(json.loads(messages[-1])['log'])
+            with self.assertRaisesRegex(ValueError, 'upgrade execution is unavailable'):
+                app.update()
+            for key, value in (('target_release', 'wrong'), ('target_build', 'wrong'),
+                               ('source_system_uuid', 'wrong'), ('source_version', 'wrong'),
+                               ('model', 'wrong'), ('layout', 'macos'), ('protocol', 2), ('target_inputs', {})):
+                with self.subTest(key=key):
+                    release.write_text(json.dumps(dict(metadata, upgrade_paths=[dict(record, **{key: value})])))
+                    with self.assertRaisesRegex(ValueError, 'approved upgrade path'):
+                        app.update()
+            reverse = dict(record, source_build=record['target_build'], target_build=record['source_build'])
+            release.write_text(json.dumps(dict(metadata, upgrade_paths=[reverse])))
+            with self.assertRaisesRegex(ValueError, 'approved upgrade path'):
+                app.update()
+            for invalid_metadata in ({}, dict(version='fixture-release', macos_build='fixture-new'),
+                                     dict(metadata, upgrade_paths=[])):
+                release.write_text(json.dumps(invalid_metadata))
+                with self.assertRaisesRegex(ValueError, 'Cannot confirm|approved.*upgrade path'):
+                    app.update()
+                server.dispatch({'action': 'mode', 'value': 'update'})
+                self.assertEqual(json.loads(messages[-1])['screen'], 'error')
+                self.assertIsNone(server.worker)
+
+            release.write_text(json.dumps(dict(version='fixture-release', macos_build='fixture-new')))
+            apple_build.side_effect = ValueError('Cannot confirm the installed macOS build')
+            with self.assertRaisesRegex(ValueError, 'Cannot confirm'):
+                app.update()
+            apple_build.side_effect = None
+            apple_build.return_value = ('fixture', metadata['macos_build'])
+            server.online = mock.Mock(return_value=True)
+            server.dispatch({'action': 'mode', 'value': 'update'})
+            self.assertEqual(json.loads(messages[-1])['upgrade']['source_build'], 'fixture-new')
+            with mock.patch.object(setup.threading, 'Thread') as thread:
+                self.assertIsNone(server.worker)
+                server.dispatch({'action': 'confirm'})
+                thread.return_value.start.assert_called_once_with()
+            with self.assertRaisesRegex(AssertionError, 'assembly ran'):
+                app.update()
+
+            release.write_text(json.dumps(metadata))
+            apple_build.return_value = ('fixture', record['source_build'])
+            system.tools.Transaction.return_value.free_runs.return_value = [(8, 1)]
+            refused = server.confirm()
+            self.assertEqual(refused['screen'], 'error')
+            self.assertIn('bytes free', refused['detail'])
+            self.assertIsNone(refused['log'])
+            with self.assertRaisesRegex(ValueError, 'bytes free'):
+                app.update()
+        self.assertEqual(self.esp_files(t), before)
+        self.assertFalse([event for event in t.events
+                          if event[0] in ('flash', 'erase', 'assemble', 'format', 'table')])
+
+    def test_system_mapping_matches_store_window_across_bitmap_chunks(self):
+        disk = main.system_disk
+        store = disk.Store.__new__(disk.Store)
+        store.pages = (disk.PAGE + 3) * 8 + 3
+        store.bitmap = bytearray(b'\xff' * disk.PAGE + b'\x00\x01\x00\x01')
+        store.bitmap[0] = 0b10100000
+        store.bitmap[disk.PAGE - 1] = 0b00111111
+        store.read_blocks = lambda blocks: {block: block for block in blocks}
+        first = 5
+        app = tablet.TabletInstaller.__new__(tablet.TabletInstaller)
+        system = types.SimpleNamespace(store=store, first=first, tools=disk.volume_tools())
+        expected = list(store.window(first).read(range(store.pages - first)).values())
+        mapped = []
+        sectors = disk.PAGE // 512
+        for line in app.system_mapping(system, '/dev/test'):
+            start, length, target, *args = line.split()
+            self.assertEqual(int(start), len(mapped) * sectors)
+            self.assertEqual(int(length) % sectors, 0)
+            count = int(length) // sectors
+            if target == 'zero':
+                self.assertEqual(args, [])
+                mapped.extend([bytes(disk.PAGE)] * count)
+            else:
+                self.assertEqual((target, args[0]), ('linear', '/dev/test'))
+                self.assertEqual(int(args[1]) % sectors, 0)
+                page = int(args[1]) // sectors
+                mapped.extend(range(page, page + count))
+        self.assertEqual(mapped, expected)
+
     def test_update_writes_the_esp_files_and_keeps_boot_a_and_the_system(self):
         t, _ = self.install('android-macos')
         boot = self.boot_a(t)
@@ -845,7 +969,10 @@ class Protocol(unittest.TestCase):
         server = setup.Server(sent.append, installer=make, net=str(net),
                               release=dict(version='0.14.0', macos='27.3 (26C62)'),
                               reboot=reboots.append, installer_options=options, mark=lambda: marks.append(1))
-        server.start()
+        with mock.patch.object(tablet.TabletInstaller, 'live_system',
+                               side_effect=AssertionError('first install tried to read a System volume')):
+            server.start()
+        self.assertIsNone(server.current()['installed'])
         actions = [dict(action='lang', value='en'), dict(action='mode', value='install'),
                    dict(action='layout', id='android-linux-macos', region='ja_JP'), dict(action='wifi_scan'),
                    dict(action='wifi_connect', ssid='home', psk='wrong'),
@@ -888,8 +1015,8 @@ class Protocol(unittest.TestCase):
         sent = []
         server = setup.Server(sent.append, net='/nonexistent/erhai-net', release={}, reboot=lambda a: None,
                               installer_options={}, mark=lambda: None)
-        server.probe = type('Probe', (), {'installed_layout': lambda self: 'macos'})()
-        server.handle(dict(action='mode', value='update'))
+        server.probe = type('Probe', (), {'existing': 'macos', 'installed_layout': lambda self: 'macos'})()
+        server.handle(dict(action='layout', id='macos'))
         error = self.check(sent[-1])
         self.assertEqual((error['screen'], error['step']), ('error', 'check'))
         self.assertIn('erhai-net', error['detail'])
