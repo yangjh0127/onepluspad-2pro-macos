@@ -595,6 +595,12 @@ class TabletInstaller(main.Installer):
 
     def update(self):
         self.events.step('check')
+        installed = self.read_esp().get('version')
+        release = json.loads(RELEASE.read_text()) if RELEASE.is_file() else {}
+        target = release.get('root_code_sha256')
+        need(isinstance(target, str) and re.fullmatch('[0-9a-f]{64}', target) and isinstance(installed, dict)
+             and installed.get('root_code_sha256') == target,
+             'Cannot confirm the same macOS system. Reinstall macOS or update from a computer.')
         self.check_power()
         self.assembly()['preflight']()
         layout = self.installed_layout()

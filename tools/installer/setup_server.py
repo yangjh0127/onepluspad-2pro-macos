@@ -174,6 +174,7 @@ class Server(tablet.Events):
         self.last_sent = 0.0
         self.esp_ready = False
         self.probe = None
+        self.installer = None
         self.stopping = False
         self.mark = mark or (lambda: subprocess.run([MARK]))
 
@@ -219,7 +220,9 @@ class Server(tablet.Events):
         layout = probe.installed_layout()
         systems = list(LAYOUT_SYSTEMS[layout]) if layout else ['android'] + (
             ['linux'] if probe.existing == 'linux' else [])
-        version = (self.esp.get('version') or {}).get('version') if layout else None
+        installed = self.esp.get('version')
+        if not isinstance(installed, dict):
+            installed = {}
         modes = probe.modes(self.esp)
         meminfo = probe.path('/proc/meminfo')
         ram = int(meminfo.read_text().split()[1]) * 1024 if meminfo.is_file() else 0
@@ -229,7 +232,8 @@ class Server(tablet.Events):
                       charging=charging, unlocked=probe.fb.variable('unlocked') == 'yes', systems=systems)
         return dict(screen='welcome', device=device, version=self.release.get('version'),
                     macos=self.release.get('macos'),
-                    installed=dict(version=version, layout=layout) if layout else None, modes=modes)
+                    installed=dict(version=installed.get('version'), macos=installed.get('macos'), layout=layout)
+                    if layout else None, modes=modes)
 
     def layouts(self):
         probe = self.probe
@@ -372,7 +376,8 @@ class Server(tablet.Events):
         self.report('STEP ' + name)
         self.progress.activate(name)
         self.mark()
-        self.flush_log()
+        if self.mode != 'update' or name != 'check':
+            self.flush_log()
         self.show_progress()
 
     def transferred(self, name, done, total):
@@ -437,9 +442,12 @@ class Server(tablet.Events):
 
     def fail(self, step, error):
         self.report('ERROR ' + ''.join(traceback.format_exception(error)))
+        # Until the two systems match, even copying a pending log to the ESP would write to the tablet.
+        if self.mode == 'update' and step == 'check':
+            self.installer = None
         self.flush_log()
         detail = ' '.join(str(error).split())[:300] or type(error).__name__
-        self.send(dict(screen='error', step=step, detail=detail, log=tablet.LOG if self.esp_ready else None))
+        self.send(dict(screen='error', step=step, detail=detail, log=tablet.LOG if self.installer and self.esp_ready else None))
 
     # Actions from the interface.
 

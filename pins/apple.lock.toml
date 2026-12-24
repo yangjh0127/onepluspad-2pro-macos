@@ -12,6 +12,8 @@
 #                 the SHA-256 of the FCS key file its metadata URL served (fcs_key_sha256).
 
 [source."26C62"]
+# tools/installer-pack root_code: sorted Mach-O records from the 26C62 System inventory.
+root_code_sha256 = "d775713fc344a5d18ffefd8a4d5c82e4467d5464f364d7ddc448e47eb317487e"
 url = "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw"
 bytes = 25967679363
 server_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"

@@ -39,6 +39,7 @@ SUPPORT = REPO / 'tools/build-support'
 sys.path.insert(0, str(REPO / 'image'))
 import apfs_vm  # noqa: E402
 import build_volumes  # noqa: E402
+import root_inputs  # noqa: E402
 import system_disk  # noqa: E402
 import trust_gate  # noqa: E402
 
@@ -403,7 +404,7 @@ def bind(path, anchor):
 def version_record(records, logical, project):
     """EFI/DARWIN/VERSION, as tools/installer-pack writes it."""
     roots = sorted(records, key=lambda r: (r['path'], r['cpu'], r['subtype']))
-    return dict(version=(REPO / 'VERSION').read_text().strip(), disk_bytes=logical,
+    return dict(version=(REPO / 'VERSION').read_text().strip(), disk_bytes=logical, macos=root_inputs.target_system()['macos'],
                 root_code_sha256=hashlib.sha256(json.dumps(roots, sort_keys=True, separators=(',', ':')).encode()).hexdigest(),
                 project_sha256=hashlib.sha256(Path(project).read_bytes()).hexdigest())
 

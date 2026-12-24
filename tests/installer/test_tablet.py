@@ -378,6 +378,11 @@ class TabletFlows(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
         self.log = io.StringIO()
+        release = self.dir / 'release.json'
+        release.write_text(json.dumps(dict(root_code_sha256='c' * 64)))
+        pin = mock.patch.object(tablet, 'RELEASE', release)
+        pin.start()
+        self.addCleanup(pin.stop)
 
     def tablet(self, table=None, boot=None, name='tablet'):
         t = Tablet(self.dir / name, table or host.stock_table(), boot or self.android_boot, self.aux)
@@ -840,6 +845,45 @@ class TabletFlows(unittest.TestCase):
         self.assertIn('reinstall-macos', app.modes(esp=from_computer))
         self.assertIn('update', app.modes(esp=dict(from_computer, scan=True)))
 
+    def test_welcome_distinguishes_installed_macos_from_the_target_and_older_records(self):
+        t, _ = self.install('android-macos')
+        server = setup.Server(lambda line: None, mark=lambda: None, release=dict(macos='target'),
+                              installer=lambda mode, **kw: self.installer(t, mode, **kw))
+        server.start()
+        self.assertIsNone(server.current()['installed']['macos'])
+        server.esp['version']['macos'] = '27.3 (26C62)'
+        self.assertEqual(server.welcome()['installed']['macos'], '27.3 (26C62)')
+        self.assertEqual(server.welcome()['macos'], 'target')
+
+    def test_update_refuses_an_unknown_or_different_root_before_any_write(self):
+        t, _ = self.install('macos')
+        record = t.root / 'espfs' / f'sda{t.table.part("macos_esp").number}' / 'EFI/DARWIN/VERSION'
+        for installed in (None, '{}', 'bad json', json.dumps(dict(root_code_sha256='d' * 64))):
+            with self.subTest(installed=installed):
+                if installed is None:
+                    record.unlink()
+                else:
+                    record.write_text(installed)
+                t.events.clear()
+                original = self.esp_files(t)
+                with mock.patch.object(t.assembly, 'update', side_effect=AssertionError('download started')):
+                    with self.assertRaisesRegex(ValueError, 'Reinstall macOS'):
+                        self.run_installer(self.installer(t, 'update'))
+                    sent = []
+                    server = setup.Server(lambda line: sent.append(json.loads(line)), mark=lambda: None,
+                                          reboot=lambda action: None, installer=lambda mode, **kw: self.installer(t, mode, **kw))
+                    server.start()
+                    server.report('pending UI log')
+                    server.mode = 'update'
+                    server.run()
+                    self.assertEqual(sent[-1]['screen'], 'error')
+                    self.assertIn('Reinstall macOS', sent[-1]['detail'])
+                    self.assertIsNone(sent[-1]['log'])
+                    server.handle(dict(action='poweroff'))
+                    self.assertTrue(server.stopping)
+                self.assertEqual(self.tablet_writes(t), [])
+                self.assertEqual(self.esp_files(t), original)
+
     def test_update_writes_the_esp_files_and_keeps_boot_a_and_the_system(self):
         t, _ = self.install('android-macos')
         boot = self.boot_a(t)
@@ -1168,6 +1212,12 @@ class Protocol(unittest.TestCase):
         for mode in ('update', 'restore-android'):
             server.handle(dict(action='mode', value=mode))
             self.assertEqual(server.current()['screen'], 'confirm')
+
+    def test_probe_failure_before_an_installer_exists_shows_the_error(self):
+        sent = []
+        server = setup.Server(sent.append, installer=mock.Mock(side_effect=ValueError('probe failed')), mark=lambda: None)
+        server.start()
+        self.assertEqual(json.loads(sent[-1]), dict(screen='error', step='check', detail='probe failed', log=None))
 
     def test_a_fault_outside_the_transaction_shows_the_error_screen(self):
         # The first image on a tablet: erhai-net could not start, and the screen froze on the layouts.
