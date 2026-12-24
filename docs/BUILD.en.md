@@ -894,7 +894,7 @@ python3 tools/installer-pack \
 - `BOOT.BIN`, `VERSION`, `stage0.bin`, `uefi-esp.img`, `UniXNU.efi`, `unixnu.toml` (and `Ext4Dxe.efi` with Linux), `installer.img`;
 - `install.json`: format version 2, with each file's size and SHA-256.
 
-`VERSION` records the version, the system disk size and the system's program identity (`root_code_sha256`). `update` compares it, and the installed system disk itself, with the bundle's to decide whether it replaces the system.
+`VERSION` records the version, the system disk size, the system's program identity (`root_code_sha256`) and the macOS version and build (`macos`, such as `27.3 (26C62)`) of the pinned Apple system. The tablet's installer shows that label on its welcome screen beside the installed release. `update` compares it, and the installed system disk itself, with the bundle's to decide whether it replaces the system.
 
 ### Transfer files to the tablet over USB NCM
 

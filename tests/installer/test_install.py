@@ -2297,6 +2297,7 @@ class Acceptance(unittest.TestCase):
             version = json.loads((out_dir / 'VERSION').read_text())
             self.assertEqual(version['disk_bytes'], disk.stat().st_size)
             self.assertEqual(version['root_code_sha256'], hashlib.sha256(b'[]').hexdigest())
+            self.assertEqual(version['macos'], root_inputs.target_macos())
             self.assertNotIn('project_sha256', version)
             listing = subprocess.check_output(['mdir', '-b', '-i', str(out_dir / 'esp.fat'), '::/EFI/UniXNU'], text=True)
             self.assertIn('UniXNU.efi', listing)

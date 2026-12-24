@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO / 'boot/menu'))
 import config as menu_config
 sys.path.insert(0, str(REPO / 'image'))
 from packed_ramdisk import split
-from root_inputs import disk_stat
+from root_inputs import disk_stat, target_macos
 import system_disk
 
 
@@ -122,7 +122,8 @@ def main():
     if 'linux' in LAYOUT_SYSTEMS[args.layout]:
         add('ext4_dxe', args.esp_files / 'EFI/UniXNU/Ext4Dxe.efi')
     store_bytes = macos_bytes(args.layout, **sizes)
-    version = dict(version=args.version, disk_bytes=disk_bytes, root_code_sha256=root_code(args.disk))
+    version = dict(version=args.version, disk_bytes=disk_bytes, root_code_sha256=root_code(args.disk),
+                   macos=target_macos())
     # The project's components travel in BOOT.BIN; an update replaces them without touching the Data volume.
     disks = payload_disks(args.payload)
     if len(disks) == 2:

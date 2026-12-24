@@ -15,6 +15,13 @@ REPO = Path(__file__).resolve().parents[1]
 STAMP = 'root-inputs.json'
 
 
+def target_macos():
+    """The macOS version and build this checkout's pins build, as the installed VERSION and release.json record it."""
+    build = tomllib.loads((REPO / 'pins/kernel-build.lock.toml').read_text())['desktop_collection']['build']
+    product = tomllib.loads((REPO / 'pins/apple.lock.toml').read_text())['source'][build]['product']
+    return f'{product.removeprefix("macOS ")} ({build})'
+
+
 def identity(cryptex_in_system):
     """The pinned Apple images, where the OS cryptex goes, the scripts that lay out the disk and its volumes (their UUIDs and
     the archive options) and the pinned formatter with its patches."""

@@ -219,7 +219,9 @@ class Server(tablet.Events):
         layout = probe.installed_layout()
         systems = list(LAYOUT_SYSTEMS[layout]) if layout else ['android'] + (
             ['linux'] if probe.existing == 'linux' else [])
-        version = (self.esp.get('version') or {}).get('version') if layout else None
+        installed = self.esp.get('version')
+        if not isinstance(installed, dict):
+            installed = {}
         modes = probe.modes(self.esp)
         meminfo = probe.path('/proc/meminfo')
         ram = int(meminfo.read_text().split()[1]) * 1024 if meminfo.is_file() else 0
@@ -229,7 +231,8 @@ class Server(tablet.Events):
                       charging=charging, unlocked=probe.fb.variable('unlocked') == 'yes', systems=systems)
         return dict(screen='welcome', device=device, version=self.release.get('version'),
                     macos=self.release.get('macos'),
-                    installed=dict(version=version, layout=layout) if layout else None, modes=modes)
+                    installed=dict(version=installed.get('version'), macos=installed.get('macos'), layout=layout)
+                    if layout else None, modes=modes)
 
     def layouts(self):
         probe = self.probe

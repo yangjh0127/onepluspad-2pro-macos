@@ -840,6 +840,25 @@ class TabletFlows(unittest.TestCase):
         self.assertIn('reinstall-macos', app.modes(esp=from_computer))
         self.assertIn('update', app.modes(esp=dict(from_computer, scan=True)))
 
+    def test_welcome_shows_the_installed_macos_beside_the_release_target(self):
+        t, _ = self.install('android-macos')
+        server = setup.Server(lambda line: None, mark=lambda: None, release=dict(macos='27.3 (26C62)'),
+                              installer=lambda mode, **kw: self.installer(t, mode, **kw))
+        server.start()
+        # An installed VERSION without the label (written before this release) still shows the layout alone.
+        self.assertIsNone(server.current()['installed']['macos'])
+        self.assertEqual(server.current()['macos'], '27.3 (26C62)')
+        # The label written into EFI/DARWIN/VERSION is what the welcome screen reads back.
+        record = t.root / 'espfs' / f'sda{t.table.part("macos_esp").number}' / 'EFI/DARWIN/VERSION'
+        installed = json.loads(record.read_text())
+        installed['macos'] = '27.3 (26C62)'
+        record.write_text(json.dumps(installed))
+        server.esp = server.probe.read_esp()
+        state = server.welcome()
+        self.assertEqual(state['installed']['macos'], '27.3 (26C62)')
+        self.assertEqual(state['installed']['version'], installed['version'])
+        self.assertEqual(state['macos'], '27.3 (26C62)')
+
     def test_update_writes_the_esp_files_and_keeps_boot_a_and_the_system(self):
         t, _ = self.install('android-macos')
         boot = self.boot_a(t)

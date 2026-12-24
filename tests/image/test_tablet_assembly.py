@@ -27,6 +27,20 @@ PAGE = 4096
 
 
 class UpdateRecipe(unittest.TestCase):
+    def test_the_version_record_names_the_pinned_macos(self):
+        records = [dict(path='/image/OS/a', cpu=1, subtype=2, filetype=2, hash_type=2, cdhash='11')]
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder) / 'project.img'
+            project.write_bytes(b'project')
+            record = TABLET['version_record'](records, 123, project)
+        self.assertEqual(record['version'], (REPO / 'VERSION').read_text().strip())
+        self.assertEqual(record['macos'], '27.3 (26C62)')
+        self.assertEqual(record['macos'], TABLET['root_inputs'].target_macos())
+        self.assertEqual(record['disk_bytes'], 123)
+        self.assertEqual(record['project_sha256'], hashlib.sha256(b'project').hexdigest())
+        self.assertEqual(record['root_code_sha256'],
+                         hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+
     def test_the_esp_keeps_the_region_without_the_account(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)

@@ -89,6 +89,9 @@ class RootInputs(unittest.TestCase):
         with patch.object(root_inputs.ast, 'unparse', side_effect=AssertionError('ast.unparse')):
             root_inputs.identity(False)
 
+    def test_target_macos_is_the_pinned_product_and_build(self):
+        self.assertEqual(root_inputs.target_macos(), '27.3 (26C62)')
+
 
 if __name__ == '__main__':
     unittest.main()
