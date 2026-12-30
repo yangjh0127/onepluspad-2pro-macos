@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
 ERHAI = REPO / 'boards/erhai'
@@ -129,6 +130,31 @@ class BoardDirectory(unittest.TestCase):
         toml = self.board / 'board.toml'
         toml.write_text(re.sub(r'(?m)^(product-name = )"[^"]*"', r'\1"Example"', toml.read_text()))
         self.assertNotEqual(self.probe()['keys']['display'], after['keys']['display'])
+
+    def test_usb_without_stage0(self):
+        miro = REPO / 'boards/miro'
+        out = self.root / 'host.h'
+        subprocess.run([sys.executable, REPO / 'drivers/soc/usb/host/board-header.py', miro / 'board.toml', out], check=True)
+        self.assertIn('traceSdamOffset = 0x0;', out.read_text())
+        with patch.dict(os.environ, BOARD_DIR=str(miro)):
+            build = runpy.run_path(str(REPO / 'tools/build'))
+            self.assertTrue(build['usb_version']())
+
+    def test_usb_trace_is_checked_before_cache_lookup(self):
+        toml = self.board / 'board.toml'
+        stock = (ERHAI / 'board.toml').read_text()
+        with patch.dict(os.environ, BOARD_DIR=str(self.board)):
+            version = runpy.run_path(str(REPO / 'tools/build'))['usb_version']
+            toml.write_text(stock)
+            before = version()
+            toml.write_text(stock.replace('sdam_ppid = 0x071', 'sdam_ppid = 0x072'))
+            self.assertNotEqual(before, version())
+            toml.write_text(stock.replace('reboot_reason_offset = 0x48', 'reboot_reason_offset = 0x72'))
+            with self.assertRaisesRegex(SystemExit, 'overlaps the restart reason'):
+                version()
+            toml.write_text(re.sub(r'(?m)^sdam_ppid = .*$', '', stock))
+            with self.assertRaisesRegex(SystemExit, 'sdam_ppid'):
+                version()
 
     def test_generated_headers_leave_the_sdam_alone(self):
         out = self.root / 'header.h'

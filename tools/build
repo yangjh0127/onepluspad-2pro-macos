@@ -289,7 +289,9 @@ def gpu_version():
 def usb_version():
     # The host driver includes the upstream Sm8750Power and include headers of drivers/soc/power, Sm8750Dwc3 its UsbcWake.h
     # and the shared WCN rails header generated from [wifi].
-    spec = [board()['usb'], board()['wifi'], board()['boot']['stage0']['sdam_ppid']]
+    config = board()
+    host = runpy.run_path(str(REPO / 'drivers/soc/usb/host/board-header.py'))
+    spec = [config['usb'], config['wifi'], host['trace_ppid'](config)]
     return driver_key('usb', spec, REPO / 'drivers/soc/usb', REPO / 'drivers/soc/power/Sm8750Power',
                       REPO / 'drivers/common/usbss',
                       REPO / 'drivers/soc/power/UsbcWake.h', REPO / 'drivers/soc/bluetooth/BtRpmh.h',
