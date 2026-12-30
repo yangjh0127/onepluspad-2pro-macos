@@ -51,6 +51,27 @@ class MiroConsole(unittest.TestCase):
                 self.assertEqual(self.accepts(blob), int(not before))
                 self.assertFalse(self.accepts(blob[:-1]))
 
+    def test_miro_abl_root(self):
+        # ABL drops the overlay selector. The model and QCOM board cells survive.
+        source = self.kc['board_dts']()
+        model = '"Qualcomm Technologies, Inc. Miro based on SM8750"'
+        live = source.replace('"Redmi K80 Pro"', model).replace('xiaomi,miboard-id = <3 0>;', 'qcom,board-id = <0x40008 0>;')
+        for tree, ok in [(live, True), (live.replace('Miro based', 'Sun based'), False),
+                         (live.replace('SM8750"', 'SM8750X"'), False),
+                         (live.replace('model =', 'label ='), False),
+                         (live.replace('qcom,board-id', 'other-id'), False),
+                         (live.replace('<0x40008 0>', '<0x40009 0>'), False),
+                         (live.replace('<0x40008 0>', '<0x40008 1>'), False),
+                         (live.replace('<0x40008 0>', '<0x40008>'), False),
+                         (live.replace('<0x40008 0>', '<0x40008 0 0>'), False),
+                         (live.replace('qcom,board-id', 'xiaomi,miboard-id = <4 0>; qcom,board-id'), False),
+                         (live.replace('qcom,board-id', 'xiaomi,miboard-id = <3>; qcom,board-id'), False),
+                         (live.replace('0xa3500000', '0xa3600000'), False)]:
+            with self.subTest(root=tree[:350]):
+                blob = subprocess.run(['dtc', '-q', '-i', ROOT / 'boot/adt/dts', '-O', 'dtb'],
+                                      input=tree.encode(), check=True, stdout=subprocess.PIPE).stdout
+                self.assertEqual(self.accepts(blob), ok)
+
     def test_splash_handoff(self):
         gop = tomllib.loads((BOARD / 'gop.toml').read_text())['arm-io']['gop-display']
         mode = gop['u32']

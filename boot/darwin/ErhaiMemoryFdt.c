@@ -513,7 +513,11 @@ int em_check_console(const void *fdt, em_size cap, em_u32 board_id, em_u64 base,
     struct em_fdt h;
     struct em_fdt_token t;
     if (!em_fdt_open(fdt, cap, &h) || size <= 12 || base > ~0ULL - size) return 0;
-    int board = 0, reserved = 0, found = 0, enabled = 0, ramoops = 0;
+    // Stock miro dtbo.img root: ABL consumes the overlay selector on this HyperOS build.
+    // The complete model and both qcom,board-id cells survive in /sys/firmware/fdt.
+    static const char model[] = "Qualcomm Technologies, Inc. Miro based on SM8750";
+    int board = 0, miro = 0, platform = 0;
+    int reserved = 0, found = 0, enabled = 0, ramoops = 0;
     em_u32 console = 0, pmsg = 0, bytes = 0;
     const em_u8 *reg = 0;
     // Also reject a firmware memreserve entry that claims these bytes.
@@ -524,9 +528,16 @@ int em_check_console(const void *fdt, em_size cap, em_u32 board_id, em_u64 base,
         if (start > ~0ULL - length || (start < base + size && start + length > base)) return 0;
     }
     while (em_fdt_next(&h, &t)) {
-        if (t.tag == EM_FDT_END) return board && found;
-        if (t.tag == EM_FDT_PROP && t.depth == 0 && em_streq(t.name, "xiaomi,miboard-id")) {
-            board = t.len == 8 && em_be32(t.data) == board_id && em_be32(t.data + 4) == 0;
+        if (t.tag == EM_FDT_END) return found && (board || (board_id == 3 && miro && platform));
+        if (t.tag == EM_FDT_PROP && t.depth == 0) {
+            if (em_streq(t.name, "xiaomi,miboard-id")) {
+                if (t.len != 8 || em_be32(t.data) != board_id || em_be32(t.data + 4)) return 0;
+                board = 1;
+            } else if (em_streq(t.name, "model")) {
+                miro = t.len == sizeof model && !t.data[t.len - 1] && em_streq((const char *)t.data, model);
+            } else if (em_streq(t.name, "qcom,board-id")) {
+                platform = t.len == 8 && em_be32(t.data) == 0x40008 && !em_be32(t.data + 4);
+            }
         }
         if (t.depth == 1 && t.tag == EM_FDT_BEGIN) {
             reserved = em_streq(t.name, "reserved-memory");
