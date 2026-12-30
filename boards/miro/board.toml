@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 # No model variants: one K80 Pro product, no per-model Wi-Fi file.
-variants = []
+# Models: one K80 Pro product, see [[variants]] after [installer].
 
 [project]
 name = "onepluspad-2pro-macos"
@@ -322,3 +322,258 @@ console_offset = 0
 console_size = 0x200000
 # SecParti.cfg of the stock miro uefi_a.img, identical to the tablet's firmware member.
 secpart_sha256 = "6970a330bd67203e7d6c05046ad5bf2f2f5e15cb239bfbbe0f33a556339d1c5e"
+
+# Redmi K80 Pro (miro) stock GPT, read from the phone's /dev/block/sda and identical to the
+# Violet_gpt_backup_20261206_150503/gpt_main0.bin backup: 4096-byte sectors, 34 partitions, the 32
+# protected partitions before super (33) and userdata (34). No layout is installed by this file alone;
+# the installer still needs a miro RAM installer environment and boot chain before it can be used.
+[installer]
+disk = "/dev/disk/internal"   # boot/installer/init links it to the disk with super
+sector_bytes = 4096
+disk_sectors = 128619520
+other_disk_sectors = []
+last_usable_lba = 128619514
+alignment_bytes = 8388608
+android_gib = 16
+linux_root_gib = 60
+macos_nvram_mib = 8
+macos_gib = 64
+usb_vendor = "0x1d6b"
+usb_product = "0x0104"
+
+[[installer.protected]]
+number = 1
+first = 6
+last = 7
+name = "switch"
+type = "6A4AFEF7-0D3F-453A-8A48-6373F67FFFF0"
+
+[[installer.protected]]
+number = 2
+first = 8
+last = 15
+name = "ssd"
+type = "2C86E742-745E-4FDD-BFD8-B6A7AC638772"
+
+[[installer.protected]]
+number = 3
+first = 16
+last = 23
+name = "dbg"
+type = "7B00B63B-DB10-4A44-B544-14D344F55DAC"
+
+[[installer.protected]]
+number = 4
+first = 24
+last = 31
+name = "bk01"
+type = "60CC1090-1FF1-4329-9FBA-7AA104F27F2B"
+
+[[installer.protected]]
+number = 5
+first = 32
+last = 63
+name = "secinfo"
+type = "A2C69630-8BB1-4A8C-9D9F-38AB1D15C06C"
+
+[[installer.protected]]
+number = 6
+first = 64
+last = 127
+name = "bk03"
+type = "53E5B8DE-C6A6-4767-875F-6B72ECBED0B0"
+
+[[installer.protected]]
+number = 7
+first = 128
+last = 255
+name = "bk04"
+type = "30AEBF41-C0DB-4F61-B467-C454EFBE20C4"
+
+[[installer.protected]]
+number = 8
+first = 256
+last = 383
+name = "keystore"
+type = "DE7D4029-0F5B-41C8-AE7E-F6C023A02B33"
+
+[[installer.protected]]
+number = 9
+first = 384
+last = 511
+name = "frp"
+type = "91B72D4D-71E0-4CBF-9B8E-236381CFF17A"
+
+[[installer.protected]]
+number = 10
+first = 512
+last = 767
+name = "countrycode_a"
+type = "A2B8E08C-9071-459E-8CE1-12D875CA2F20"
+
+[[installer.protected]]
+number = 11
+first = 768
+last = 1023
+name = "countrycode_b"
+type = "AE74A94E-A7D5-4A73-87C7-2A624E5C2733"
+
+[[installer.protected]]
+number = 12
+first = 1024
+last = 2047
+name = "misc"
+type = "82ACC91F-357C-4A68-9C8F-689E1B1A23A1"
+
+[[installer.protected]]
+number = 13
+first = 2048
+last = 4095
+name = "bk05"
+type = "148A567D-D92F-4E05-B2D0-D425171C07DB"
+
+[[installer.protected]]
+number = 14
+first = 4096
+last = 6143
+name = "logfs"
+type = "BC0330EB-3410-4951-A617-03898DBE3372"
+
+[[installer.protected]]
+number = 15
+first = 6144
+last = 8191
+name = "ffu"
+type = "7C7E2B25-D52C-4829-BA6E-76408DF1B3CF"
+
+[[installer.protected]]
+number = 16
+first = 8192
+last = 16383
+name = "mbnconfig"
+type = "D96AA8FC-3B97-D9E6-1447-95A39CA79EC3"
+
+[[installer.protected]]
+number = 17
+first = 16384
+last = 32767
+name = "metadata"
+type = "988A98C9-2910-4123-AAEC-1CF6B1BC28F9"
+
+[[installer.protected]]
+number = 18
+first = 32768
+last = 32769
+name = "devinfo"
+type = "65ADDCF4-0C5C-4D9A-AC2D-D90B5CBFCD03"
+
+[[installer.protected]]
+number = 19
+first = 32770
+last = 32801
+name = "vbmeta_system_a"
+type = "FE3AB853-5B66-4D4A-BF85-8D90AF1C2C4A"
+
+[[installer.protected]]
+number = 20
+first = 32802
+last = 32833
+name = "vbmeta_system_b"
+type = "1344859D-3A6A-4C14-A316-9E696B3A5400"
+
+[[installer.protected]]
+number = 21
+first = 32834
+last = 34047
+name = "bk07"
+type = "18E5CA2F-A642-488B-82D3-96E444258252"
+
+[[installer.protected]]
+number = 22
+first = 34048
+last = 34303
+name = "charger"
+type = "DEFDB200-D1CB-ACF2-2CE0-A112423B87D3"
+
+[[installer.protected]]
+number = 23
+first = 34304
+last = 73727
+name = "blackbox"
+type = "048E9437-3C11-4ED5-A9C1-2C3F42E1383A"
+
+[[installer.protected]]
+number = 24
+first = 73728
+last = 77823
+name = "oops"
+type = "C549751F-0A51-4334-A85E-7D3F4FDB3127"
+
+[[installer.protected]]
+number = 25
+first = 77824
+last = 154623
+name = "rawdump"
+type = "66C9B323-F7FC-48B6-BF96-6F32E335A428"
+
+[[installer.protected]]
+number = 26
+first = 154624
+last = 159743
+name = "opconfig"
+type = "6690B4CE-70E9-4817-B9F1-25D64D888357"
+
+[[installer.protected]]
+number = 27
+first = 159744
+last = 160767
+name = "mem"
+type = "421884ED-C87B-4E42-8A93-DBA45EFF4F5C"
+
+[[installer.protected]]
+number = 28
+first = 160768
+last = 168959
+name = "mtdblk"
+type = "765D015E-F055-4F21-A741-74914A7A924D"
+
+[[installer.protected]]
+number = 29
+first = 168960
+last = 201727
+name = "rescue"
+type = "5594C694-C871-4B5F-90B1-690A6F68E0F7"
+
+[[installer.protected]]
+number = 30
+first = 201728
+last = 206847
+name = "vm-bootsys_a"
+type = "7B034C58-8AFC-4974-9444-B03FBEE85236"
+
+[[installer.protected]]
+number = 31
+first = 206848
+last = 211967
+name = "vm-bootsys_b"
+type = "77036CD4-03D5-42BB-8ED1-37E5A88BAA34"
+
+[[installer.protected]]
+number = 32
+first = 211968
+last = 241663
+name = "vm-persist"
+type = "15F54A44-CB65-4CC5-92DE-38B13485BFDF"
+
+[[installer.protected]]
+number = 33
+first = 241664
+name = "super"
+type = "89A12DE1-5E41-4CB3-8B4C-B1441EB5DA38"
+
+# The single K80 Pro product. super ends at sector 3125247, userdata starts on the next sector.
+[[variants]]
+name = "miro"
+product = "REDMI K80 Pro"
+project_ids = []
+super_last_lba = 3125247

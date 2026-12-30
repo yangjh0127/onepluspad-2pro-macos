@@ -18,6 +18,8 @@ BOARD = runpy.run_path(str(REPO / 'tools/board.py'))['CONFIG']
 CFG = BOARD['installer']
 VARIANTS = {v['name']: v for v in BOARD['variants']}
 DEFAULT_MODEL = BOARD['variants'][0]['name']
+# The partitions before userdata: the board's protected list ends with super, whose last sector each model gives.
+PROTECTED = len(CFG['protected'])
 SECTOR = CFG['sector_bytes']
 MIB = 1024 ** 2
 GIB = 1024 ** 3
@@ -52,7 +54,7 @@ def align(n):
 
 
 def protected(model):
-    """The fourteen partitions before userdata on MODEL; userdata starts on the sector after the last."""
+    """The partitions before userdata on MODEL; userdata starts on the sector after the last."""
     super_last = VARIANTS[model]['super_last_lba']
     return [dict(p, last=super_last) if p['name'] == 'super' else p for p in CFG['protected']]
 
@@ -71,14 +73,14 @@ def _prefix_differs(parts, fixed):
 
 def identify(table):
     """The model whose stock GPT TABLE carries before userdata."""
-    need(len(table.parts) >= 15, 'Missing userdata')
+    need(len(table.parts) >= PROTECTED + 1, 'Missing userdata')
     for name in VARIANTS:
         if _prefix_differs(table.parts, protected(name)) is None:
             return VARIANTS[name]
     first = _prefix_differs(table.parts, protected(DEFAULT_MODEL))
-    super_ = table.parts[13]
-    fixed = CFG['protected'][13]
-    need(first == 14 and (super_.number, super_.first, super_.name, super_.kind) ==
+    super_ = table.parts[PROTECTED - 1]
+    fixed = CFG['protected'][PROTECTED - 1]
+    need(first == PROTECTED and (super_.number, super_.first, super_.name, super_.kind) ==
          (fixed['number'], fixed['first'], fixed['name'], fixed['type']),
          f'Protected partition {first} differs from the supported layout')
     known = ', '.join(f'{v["product"]} {v["super_last_lba"]}' for v in VARIANTS.values())
@@ -167,14 +169,14 @@ def validate(table):
     need(len({p.name for p in table.parts}) == len(table.parts), 'Duplicate partition names')
     model = identify(table)
     data = table.part('userdata')
-    need(data.number == 15 and data.first == model['super_last_lba'] + 1 and data.kind == ANDROID,
+    need(data.number == PROTECTED + 1 and data.first == model['super_last_lba'] + 1 and data.kind == ANDROID,
          'userdata identity or start differs')
     for a, b in zip(table.parts, table.parts[1:]):
         need(a.first <= a.last < b.first, 'Overlapping or out-of-order partitions')
     last = table.parts[-1]
     need(last.first <= last.last, 'Overlapping or out-of-order partitions')
     need(last.last <= table.last, 'Partition exceeds the disk')
-    tail = table.parts[15:]
+    tail = table.parts[PROTECTED + 1:]
     linux, macos = ['linux_rootfs', 'linux_data'], [ESP_NAME, NVRAM_NAME, MACOS_NAME]
     kinds = {(): 'stock', tuple(linux): 'linux', tuple(macos): 'macos', (*linux, *macos): 'linux-macos'}
     kind = kinds.get(tuple(p.name for p in tail))
@@ -201,7 +203,7 @@ def plan(table, layout, disk_bytes, *, android_gib=None, linux_gib=None):
     need(user_last < table.last, 'Android allocation exceeds disk')
     user = replace(table.part('userdata'), last=user_last)
     cursor = align(user.last + 1)
-    parts = table.parts[:14] + [user]
+    parts = table.parts[:PROTECTED] + [user]
     def add(name, blocks):
         nonlocal cursor
         need(blocks > 0 and cursor + blocks - 1 <= table.last, f'No room for {name}')
@@ -237,7 +239,7 @@ def shares(table, layout):
 
 def stock(table):
     """TABLE as a tablet leaves the factory: userdata last, to the end of the disk."""
-    return replace(table, parts=table.parts[:14] + [replace(table.part('userdata'), last=table.last)])
+    return replace(table, parts=table.parts[:PROTECTED] + [replace(table.part('userdata'), last=table.last)])
 
 
 def keep_partitions(old, new):
@@ -256,9 +258,9 @@ def keep_partitions(old, new):
 
 
 def commands(old, new):
-    """Use the distribution GPT writer; rewrite the entries from the first one after the protected fourteen that
+    """Use the distribution GPT writer; rewrite the entries from the first one after the protected prefix that
     changes, with the identity and flags NEW gives them. None when the table stays as it is."""
-    same = 14
+    same = PROTECTED
     while same < min(len(old.parts), len(new.parts)) and old.parts[same] == new.parts[same]:
         same += 1
     if same == len(old.parts) == len(new.parts):
@@ -291,7 +293,7 @@ def macos_bytes(layout, *, model=DEFAULT_MODEL, disk_sectors=None, last_usable_l
     sectors = CFG['disk_sectors'] if disk_sectors is None else disk_sectors
     last = (CFG['last_usable_lba'] if disk_sectors is None else sectors - 6) if last_usable_lba is None else last_usable_lba
     parts = [Partition(p['number'], p['first'], p['last'], p['name'], p['type'], '') for p in protected(model)]
-    parts.append(Partition(15, parts[-1].last + 1, last, 'userdata', ANDROID, ''))
+    parts.append(Partition(PROTECTED + 1, parts[-1].last + 1, last, 'userdata', ANDROID, ''))
     table = Table(sectors, last, '', parts)
     return plan(table, layout, 0, android_gib=android_gib, linux_gib=linux_gib).part(MACOS_NAME).size
 

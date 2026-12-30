@@ -32,6 +32,7 @@ from layout import (
     LAYOUTS,
     LINUX_ROOTFS_NAME,
     MACOS_NAME,
+    PROTECTED,
     TRIPLET,
     TYPES,
     VARIANTS,
@@ -590,7 +591,7 @@ class Installer:
             self.preview('GPT unchanged')
         self.preview('installer-device inspect')
         self.preview('sync; reboot-bootloader')
-        for part in new.parts[14:]:
+        for part in new.parts[PROTECTED:]:
             self.preview(shlex.join([*self.fb.base, 'getvar', 'partition-size:' + part.name]))
         if not keep:
             for name in ('userdata', 'metadata'):
@@ -1042,7 +1043,7 @@ class Installer:
         keep = self.state.get('keep_android_linux', False)
         rehook = self.state.get('rehook_boot', True)
         self.to_bootloader()
-        for part in new.parts[14:]:
+        for part in new.parts[PROTECTED:]:
             size = int(self.fb.variable('partition-size:' + part.name), 16)
             need(size == part.size, f'Fastboot has stale geometry for {part.name}')
         boot_target = self.work / 'boot-target.img'
@@ -1410,9 +1411,9 @@ class Installer:
         need(digest(backup / 'table.txt') == record['table_sha256'], 'GPT backup differs from saved record')
         saved = parse((backup / 'table.txt').read_text())
         kind = validate(saved)
-        place = lambda table: [(p.number, p.first, p.last, p.name, p.guid) for p in table.parts[:14]]
+        place = lambda table: [(p.number, p.first, p.last, p.name, p.guid) for p in table.parts[:PROTECTED]]
         need(place(saved) == place(self.table), 'Protected partitions differ from backup')
-        saved.parts[:14] = self.table.parts[:14]
+        saved.parts[:PROTECTED] = self.table.parts[:PROTECTED]
         return stock(saved) if kind.endswith('macos') else saved
 
     def original_boot(self, backup, record):
