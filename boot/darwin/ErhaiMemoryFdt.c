@@ -675,8 +675,20 @@ int em_build_fd_plan(
             }
         } else if (kind == EM_BASE_SPLIT_BOOT) {
             struct em_range self = {a, b};
+            // Ramoops has its own row below. A retained range inside a boot region is already outside the free
+            // spans; keep it out of the held rows too, or both rows would claim the same bytes.
+            struct em_range holes[EM_MAX_OUTSIDE + 1U];
+            if (sp_n >= EM_MAX_OUTSIDE + 1U) return 0;
+            for (em_u32 k = 0U; k < sp_n; ++k) holes[k] = spans[k];
+            em_u32 hole_n = sp_n;
+            if (ramoops_start < b && ramoops_end > a) {
+                holes[hole_n].start = ramoops_start > a ? ramoops_start : a;
+                holes[hole_n].end = ramoops_end < b ? ramoops_end : b;
+                ++hole_n;
+            }
+            hole_n = em_merge_ranges(holes, hole_n);
             struct em_range held[EM_MAX_TEMP];
-            em_u32 held_n = em_subtract_sorted(&self, 1U, spans, sp_n, held, EM_MAX_TEMP);
+            em_u32 held_n = em_subtract_sorted(&self, 1U, holes, hole_n, held, EM_MAX_TEMP);
             if (held_n == ~0U) return 0;
             for (em_u32 k = 0U; k < held_n; ++k) {
                 if (!em_push_entry(out, held[k].start, held[k].end, EM_FD_SPLIT_HELD, bidx, k)) return 0;

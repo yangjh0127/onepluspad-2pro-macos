@@ -19,6 +19,10 @@ def fd_map(info, text):
     """Keep boot-owned low buffers until handoff; only offer real ABL pages."""
     low = info['outside']
     covered, fixed, rows = [], [], []
+    # Map the complete retained console, framebuffer report and pmsg region.
+    dts = (ROOT/'boards/erhai/erhai.dts').read_text()
+    match = re.search(r'ramoops@[0-9a-f]+\s*\{[^}]*reg\s*=\s*<([^>]+)>',dts)
+    ramoops = pairs(struct.pack('>4I',*(int(x,0) for x in match[1].split())))[0]
     row_pattern = re.compile(r'\s*\{"([^"]+)",\s*(0x[0-9a-f]+),\s*(0x[0-9a-f]+),\s*(.+?)\},', re.I)
     def row(name,a,b,attrs):
         return f'  {{"{name}", {a:#x}ULL, {b-a:#x}ULL, {attrs}}},\n'
@@ -40,7 +44,9 @@ def fd_map(info, text):
             for i,(x,y) in enumerate(spans):
                 rows.append(row(name if not i else f'DXE_Heap{i}',x,y,attrs))
         elif name in ('Kernel','PIL_Reserved'):
-            for i,(x,y) in enumerate(subtract([[a,b]],spans)):
+            # Ramoops is mapped in its own row, so it is a hole in the held part as well as in the free spans.
+            holes = spans + [list(r) for r in intersection([ramoops], a, b)]
+            for i,(x,y) in enumerate(subtract([[a,b]],holes)):
                 rows.append(row(f'{name}Held{i}',x,y,attrs))
             for i,(x,y) in enumerate(spans):
                 rows.append(row(f'{name}Boot{i}',x,y,'AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN'))
@@ -55,11 +61,7 @@ def fd_map(info, text):
         additions.append(row(f'ABL_Boot{i}',a,b,'AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN'))
     for i,(a,b) in enumerate(info['main']):
         additions.append(row('XNU_RAM' if not i else f'XNU_RAM{i}',a,b,'AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN'))
-    # Map the complete retained console, framebuffer report and pmsg region.
-    dts = (ROOT/'boards/erhai/erhai.dts').read_text()
-    match = re.search(r'ramoops@[0-9a-f]+\s*\{[^}]*reg\s*=\s*<([^>]+)>',dts)
-    a,b = pairs(struct.pack('>4I',*(int(x,0) for x in match[1].split())))[0]
-    additions.append(row('Ramoops',a,b,'AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN'))
+    additions.append(row('Ramoops',*ramoops,'AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN'))
     return ''.join(rows).replace('  // Other Memory Regions',''.join(additions)+'  // Other Memory Regions'), subtract(low,fixed)
 
 
