@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# Boot framebuffer and the storage stack. ARMPlatformStandIn supplies AppleSEPManager to the retained kexts.
+# Boot framebuffer, storage, and the shared drivers miro has board data for.
+# ARMPlatformStandIn supplies AppleSEPManager to the retained kexts.
 drivers = "."
 firmware = "../../firmware/vendor/miro"
 pins = "pins"
-modules = ["ARMPlatformStandIn", "Sm8750Gpu", "Sm8750Thermal", "NativeUfs", "NativeRamBlock", "NativeGopDisplay", "SoftwareAES", "ErhaiBootMailbox"]
+modules = [
+    "ARMPlatformStandIn", "Sm8750Gpu", "Sm8750Thermal", "NativeUfs", "NativeRamBlock", "NativeGopDisplay", "SoftwareAES",
+    "ErhaiBootMailbox", "Sm8750Video", "ErhaiButtons", "Sm8750Policy", "Sm8750Bluetooth", "Sm8750Dwc3", "Sm8750Wifi",
+    "Sm8750WifiEthernet", "Sm8750AirLink", "Sm8750UsbHostStackA2", "Sm8750XhciHost", "Sm8750Torch",
+]
 [group]
