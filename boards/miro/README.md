@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # Redmi K80 Pro (miro) · 启动日志实验
 
-只支持临时日志探针、板级设备树、内核、内核集合、固件和临时启动镜像。此板型没有安装布局，不要使用一加平板的安装器、分区表，也不要把这些镜像写进 `boot_a`。
+支持临时日志探针、内核、固件和启动帧缓冲接管实验。此板型没有安装布局，不要使用一加平板的安装器、分区表，也不要把这些镜像写进 `boot_a`。
 
 ## 先测重启后能否取回日志
 
@@ -47,7 +47,7 @@ fdtget -l miro-live.dtb /reserved-memory
 python3 tools/build --board-dir boards/miro boot --inputs ../inputs --output ../miro-build
 ```
 
-`boot` 依次编译 XNU、链接内核集合、编译板级 UEFI 固件，再用 `tools/boot-build-kc.py` 打包成 Android v4 启动镜像 `../miro-build/boot.img`。miro 的 `modules.toml` 只链接 `ARMPlatformStandIn`：它顶替的 AppleSEPManager 被保留的 Apple kexts 引用，没有这个替身内核集合无法链接。板级数据（Wi‑Fi 引脚与电源轨、按键、面板分辨率、手电筒 SPMI 地址、`SecParti.cfg`）来自真机 `vendor_boot_a.img` 的合并设备树和原厂 `uefi_a.img`，见 `board.toml` 的注释。
+`boot` 依次编译 XNU、链接内核集合、编译板级 UEFI 固件，再用 `tools/boot-build-kc.py` 打包成 Android v4 启动镜像 `../miro-build/boot.img`。miro 链接 `ARMPlatformStandIn` 和 `NativeGopDisplay`，通过启动帧缓冲显示，不接管 DSI、背光或电源。板级数据（Wi‑Fi 引脚与电源轨、按键、面板分辨率、手电筒 SPMI 地址、`SecParti.cfg`）来自真机 `vendor_boot_a.img` 的合并设备树和原厂 `uefi_a.img`，见 `board.toml` 的注释。
 
 在已解锁、允许临时启动的 K80 Pro 上：
 
@@ -56,7 +56,13 @@ fastboot getvar product
 fastboot boot ../miro-build/boot.img
 ```
 
-镜像不带 AVB 尾部，不写任何分区。固件省略平板的 GOP 节点和面板 GPIO 读取，所以这一版还没有屏幕输出；控制台写入 `ramoops` 区域 `0xa3500000` 的前 2 MiB。回到 Android 后用上面的 `adb` 命令取 `console-ramoops-0`，应能看到引导器与内核的日志（`UEFI SHIM`、`DarwinBoot XNU entry`，以及 XNU 的 `Darwin Kernel Version` 等）。只有这些记录能证明 XNU 已经执行；固件、内核集合和启动镜像已在本机构建通过，但 XNU 在这台手机上的内存映射、UEFI 交接和启动参数尚未实机验证。
+镜像不带 AVB 尾部，不写任何分区。原厂 O11U 42 02 0a 和 0b 的 UEFI 配置均为 1440×3200、120 Hz、命令模式自动刷新。固件假定原厂引导器会继续从开机帧缓冲读图，按每行 5760 字节向 XNU 传递 32 位像素。原厂引导器实际行长和面板持续刷新仍需实测。加载器会清屏，黑屏时也应检查启动记录。
+
+控制台写入 `ramoops` 区域 `0xa3500000` 的前 2 MiB。回到 Android 后用上面的 `adb` 命令取 `console-ramoops-0`，应能看到引导器与内核的日志（`UEFI SHIM`、`DarwinBoot XNU entry`，以及 XNU 的 `Darwin Kernel Version` 等）。只有这些记录能证明 XNU 已经执行；固件、内核集合和启动镜像已在本机构建通过，但 XNU 在这台手机上的内存映射、UEFI 交接和启动参数尚未实机验证。
+
+## 面板交接
+
+`dtbo.img` 中两种面板的复位脚均为 GPIO98，高 11 ms、低 1 ms、再高 11 ms。供电依次是 L2G、GPIO120 和 L13B，每路开启后等待 10 ms。UEFI 面板 XML 另有开机顺序，不能和 Android 的时序混用。当前加载器只读复位脚，日志中查找 `GPIO98`、`NativeGopDisplay`、`boot framebuffer`。镜像不发送面板初始化或切换刷新率命令。
 
 ## 地址来源
 

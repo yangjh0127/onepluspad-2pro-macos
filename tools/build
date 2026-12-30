@@ -308,8 +308,12 @@ def board_driver_version(group):
     return driver_key(group, [spec, firmware], board['TOML'], *uses, board['DRIVERS'] / group)
 
 
+def display_modules():
+    return [name for name in SHARED_DRIVERS['display'][1] if name in board_files()['MODULES']]
+
+
 def display_version():
-    spec = [board()['display'], board()['adt']['product']['string']['product-name'], display_abi_version(), turnipmetal()['version']()]
+    spec = [display_modules(), board()['display'], board()['adt']['product']['string']['product-name'], display_abi_version(), turnipmetal()['version']()]
     return driver_key('display', spec, REPO / 'drivers/soc/display', REPO / 'userland/gop-shot/GopShot.h', board_files()['GOP'],
                       REPO / 'drivers/soc/frametrace/FrameTrace.h', REPO / 'drivers/soc/gpu/GpuFrame.h')
 
@@ -421,6 +425,8 @@ def _driver_artifacts(output, group, persistent=False):
                       ('native-kexts/NativeUfs.json', objects / 'NativeUfs.json')]
         return items
     modules = SHARED_DRIVERS[group][1] if group in SHARED_DRIVERS else board_files()['GROUPS'][group]['modules']
+    if group == 'display':
+        modules = display_modules()
     items = []
     for n in modules:
         items.append((n, objects / n))

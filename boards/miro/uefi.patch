@@ -1,0 +1,12 @@
+--- a/Platforms/OnePlus/erhaiPkg/erhai.dsc
++++ b/Platforms/OnePlus/erhaiPkg/erhai.dsc
+@@ -73,6 +73,6 @@
+   # Simple Frame Buffer
+-  # erhai panel: XN242_P_D_A0024_vid, 3392x2400
++  # miro: O11U 42 02 0a and 0b, 1440x3200 (stock UEFI panel XML)
+   #
+-  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|3392
+-  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2400
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|1440
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|3200
+   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# Console only. The AppleSEPManager stand-in is what the kept Apple kexts need to link
-# against this kernel; no tablet peripherals or storage drivers.
+# Keep the boot framebuffer. ARMPlatformStandIn supplies AppleSEPManager to the retained kexts.
 drivers = "."
 firmware = "../../firmware/vendor/miro"
 pins = "pins"
-modules = ["ARMPlatformStandIn"]
+modules = ["ARMPlatformStandIn", "NativeGopDisplay"]
 [group]

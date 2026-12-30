@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Stock O11U UEFI active timing, 32-bit SimpleFbDxe, DTBO fragment 73 size
+# (695 x 1545 tenths of a mm). Fragment 79 splash_region and xbl_config.img
+# Display_Reserved cover the same bytes. The stride assumes packed pixels.
+[arm-io.gop-display.string]
+compatible = "paravirtualizedgraphics,gpu"
+framebuffer-format = "x8r8g8b8"
+
+[arm-io.gop-display.u32]
+native-gop-display = 1
+framebuffer-width = 1440
+framebuffer-height = 3200
+framebuffer-stride = 5760
+panel-width-mm = 70
+panel-height-mm = 155
+
+[arm-io.gop-display.u64]
+framebuffer-base = 0xfc800000
+framebuffer-size = 0x2b00000

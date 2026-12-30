@@ -246,16 +246,50 @@ gpio_vol_up_bit = 0x01
 near_volume_bit = 0x04
 
 [display.panel]
-# Xiaomi O11U 42 02 0a, single-DSI command-mode DSC panel (1440x3200). Source: stock uefi_a.img
-# Panel_O11U_42_02_0a_dsc_cmd.xml and the dtbo timing nodes. Brightness nits, panel ID
-# registers and VSP/VSN pins are not in the backup and stay unset.
-model = "O11U 42 02 0a"
+# Stock uefi.img Panel_O11U_42_02_0{a,b}_dsc_cmd.xml, Active Timing and DSI:
+# one command link, automatic refresh every TE. Both variants use this boot mode.
+model = "O11U 42 02 0a/0b"
+# Stock odm/etc/display O11U 0a and 0b Standard P3, D65 (Display P3, CSS Color 4).
+chromaticity = { red = [0.680, 0.320], green = [0.265, 0.690], blue = [0.150, 0.060], white = [0.3127, 0.3290] }
 active = [1440, 3200]
 links = 1
 mode = "command"
 # dtbo qcom,mdss-dsc-*: version 1.2, 10 bits per component, 8 bpp, slice 720x20, two slices
 # per packet, block prediction.
 dsc = { version = [1, 2], bpc = 10, bpp = 8, slice = [720, 20], slices_per_link = 2, block_prediction = true }
+
+[[display.panel.modes]]
+hz = 120
+horizontal_per_link = [8, 12, 8]
+vertical = [16, 14, 6]
+
+# The two stock overlays use the same reset GPIO and delays. The shim samples
+# reset only. Keep the ABL scanout and its rails running through the handoff.
+[display.panel.power]
+reset_gpio = 98
+# uefi.img DisplayTEGpio, DisplayVDDIGpio and DisplayVDDDGpio.
+te_gpio = 86
+vddi_gpio = 112
+# dtbo.img qcom,mdss-dsi-reset-sequence (level, ms); the UEFI XML has its own timings.
+reset_ms = [11, 1, 11]
+# dtbo.img fragments 76 and 80: vddio, vddd, vci, in enable order.
+vddio = "ldog2"
+vddd_gpio = 120
+vci = "ldob13"
+on_ms = [10, 10, 10]
+# Post-off delays in supply order, from the same entries.
+off_ms = [0, 3, 3]
+# qcom,mdss-dsi-{on,off}-command: waits after DCS 11, 28 and 10.
+sleep_out_ms = 120
+display_off_ms = 120
+sleep_in_ms = 120
+
+[display.hidpi]
+# Built-in vendor per NativeGopDisplay.cpp (SkyLight process_display_connect).
+# Use the panel code as the local display product number. Native 2x only.
+vendor_id = 0x610
+product_id = 0x4202
+logical_sizes = [[720, 1600]]
 
 # MiCode/kernel_devicetree 8f4ce6c78e586d82d5459691012aa20ec072af40, qcom/sun.dtsi
 # adspslpi_mem. Only the reservation is needed for the console probe.
@@ -264,7 +298,6 @@ image_base = 0x9ee00000
 image_size = 0x4580000
 
 [boot]
-headless = true
 # qcom/miro-sm8750-overlay.dts xiaomi,miboard-id, first cell.
 mi_board_id = 3
 # qcom,msm-id in the same overlay.

@@ -3,10 +3,12 @@
 import ctypes
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -49,6 +51,36 @@ class MiroConsole(unittest.TestCase):
                 self.assertEqual(self.accepts(blob), int(not before))
                 self.assertFalse(self.accepts(blob[:-1]))
 
+    def test_splash_handoff(self):
+        gop = tomllib.loads((BOARD / 'gop.toml').read_text())['arm-io']['gop-display']
+        mode = gop['u32']
+        width, height = mode['framebuffer-width'], mode['framebuffer-height']
+        stride = mode['framebuffer-stride']
+        # DarwinLoader hands XNU the firmware dimensions, which take precedence over the ADT.
+        source = (ROOT / 'firmware/erhai/uefi-erhai.patch').read_text()
+        dsc = source.split('+++ b/Platforms/OnePlus/erhaiPkg/erhai.dsc\n', 1)[1].split('diff --git ', 1)[0]
+        path = self.work / 'erhai.dsc'
+        path.write_text(''.join(line[1:] for line in dsc.splitlines(True) if line.startswith('+')))
+        subprocess.run(['patch', '--batch', '--fuzz=0', '-s', path], input=(BOARD / 'uefi.patch').read_bytes(), check=True)
+        pcd = dict(re.findall(r'PcdFrameBuffer(\w+)\|(\d+)', path.read_text()))
+        self.assertEqual((int(pcd['Width']), int(pcd['Height'])), (width, height))
+        self.assertEqual(stride * 8, width * int(pcd['ColorDepth']))
+        fb = gop['u64']
+        start, size = fb['framebuffer-base'], fb['framebuffer-size']
+        self.assertLessEqual(height * stride, size)
+        memory = runpy.run_path(str(ROOT / 'tools/erhai-memory.py'))
+        self.assertIn([start, start + size], memory['board_reserved_regions']()[2])
+
+        header = self.work / 'ErhaiDpuBoard.h'
+        subprocess.run([sys.executable, ROOT / 'drivers/soc/display/dpu/board-header.py', BOARD / 'board.toml', header],
+                       check=True)
+        subprocess.run(['clang++', '-std=c++17', '-fsyntax-only', '-I', self.work, '-x', 'c++', '-'], check=True,
+                       input=f"""#include "ErhaiDpuBoard.h"
+using namespace sm8750dpu;
+static_assert(kPanelWidth == {width} && kPanelHeight == {height} && kSplashStride == {stride});
+static_assert(kPanelLinks == 1 && kPanelCommand && kModes[0].hz == 120);
+""".encode())
+
     def test_console_chain(self):
         path = self.work / 'miro.img'
         subprocess.run([sys.executable, ROOT / 'tools/boot-build-diagnostics.py',
@@ -62,6 +94,7 @@ class MiroConsole(unittest.TestCase):
         self.assertTrue(self.accepts(self.kc['board_dtb'](self.work, self.work / 'miro.dtb').read_bytes()))
         shim = self.kc['loader_shim'](self.work, 0x2a8000, 0)
         self.assertIn(b'UEFI SHIM', shim)
+        self.assertIn(b'GPIO98 cfg=', shim)
         self.assertIn(b'xiaomi,miboard-id', shim)
 
 

@@ -127,7 +127,11 @@ def generate(board):
         hfp, hsync, hbp = mode['horizontal_per_link']
         row = (mode['hz'], links * hfp, links * hsync, links * hbp, *mode['vertical'])
         lines.append('  {' + ', '.join(map(str, row)) + '},')
-    lines += ['};', *(command_mode(panel) if command else cold_start(panel))]
+    lines.append('};')
+    if not command:
+        lines.extend(cold_start(panel))
+    elif 'identity' in panel:
+        lines.extend(command_mode(panel))
     return '\n'.join([*lines, '} // namespace sm8750dpu', ''])
 
 

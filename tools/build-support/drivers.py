@@ -201,16 +201,18 @@ def display_driver():
     display = DRIVERS / 'soc/display'
     adapter = display / 'dpu'
     run(sys.executable, adapter / 'board-header.py', BOARD['TOML'], INCLUDE / 'ErhaiDpuBoard.h')
-    dpu = display / 'Sm8750Dpu'
-    sources = ['Sm8750Dpu.cpp', 'DpuFlip.cpp', 'DpuSlices.cpp']
-    if 'brightness' in BOARD['CONFIG']['display']['panel']:   # the panel's brightness is a DCS command
-        sources.append('DpuBacklight.cpp')
-    compile_driver('Sm8750Dpu', [dpu / n for n in sources],
-                   [INCLUDE, adapter], ['SM8750_DPU_IOSURFACE_CACHE_MODE=1'], descriptor=adapter / 'Sm8750Dpu.json')
-    # GopShot.h, the frame capture layout, is the one of userland/gop-shot.
-    compile_driver('NativeGopDisplay', [display / 'NativeGopDisplay/NativeGopDisplay.cpp'],
-                   [INCLUDE, display, PROJECT / 'userland/gop-shot', TURNIPMETAL], ['NATIVE_GOP_IOMFB_ABI=2'],
-                   descriptor=display / 'gop/NativeGopDisplay.json')
+    if 'Sm8750Dpu' in BOARD['MODULES']:
+        dpu = display / 'Sm8750Dpu'
+        sources = ['Sm8750Dpu.cpp', 'DpuFlip.cpp', 'DpuSlices.cpp']
+        if 'brightness' in BOARD['CONFIG']['display']['panel']:   # the panel's brightness is a DCS command
+            sources.append('DpuBacklight.cpp')
+        compile_driver('Sm8750Dpu', [dpu / n for n in sources],
+                       [INCLUDE, adapter], ['SM8750_DPU_IOSURFACE_CACHE_MODE=1'], descriptor=adapter / 'Sm8750Dpu.json')
+    if 'NativeGopDisplay' in BOARD['MODULES']:
+        # GopShot.h, the frame capture layout, is the one of userland/gop-shot.
+        compile_driver('NativeGopDisplay', [display / 'NativeGopDisplay/NativeGopDisplay.cpp'],
+                       [INCLUDE, display, PROJECT / 'userland/gop-shot', TURNIPMETAL], ['NATIVE_GOP_IOMFB_ABI=2'],
+                       descriptor=display / 'gop/NativeGopDisplay.json')
 
 
 def storage_driver(persistent=False):
