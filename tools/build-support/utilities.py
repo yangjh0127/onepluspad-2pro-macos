@@ -93,7 +93,7 @@ def version():
         'container': pin['container'],
         'mac_sdk': pin['mac_sdk'],
         'boot_switch': {
-            **{key: board['boot']['stage0'].get(key) for key in (
+            **{key: board['boot'].get('stage0', {}).get(key) for key in (
                 'sdam_offset', 'sdam_stage_offset', 'sdam_of_suffix', 'sdam_header_offset', 'sdam_header_value')},
             'esp_label': board.get('boot', {}).get('menu', {}).get('esp_label') or names['ESP_NAME'],
         },
