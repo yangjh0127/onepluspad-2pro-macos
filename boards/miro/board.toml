@@ -140,6 +140,17 @@ initial_mode = "hpm"
 min_mv = 1200
 max_mv = 1256
 
+# MiCode kernel_devicetree miro-sm8750.dtsi vadc@9000 channels and thermal-zones: conn_therm is
+# pmih010x_usb_therm (PMIH0108 SID 7, ADC5 Gen4, AMUX THM4, reg 0x747, qcom,hw-settle-time 200),
+# conn_therm2 is pm8550_conn_therm2 (PM8550 SID 1, ADC5 Gen3, AMUX2 GPIO4, reg 0x14b). Names follow
+# the board.toml interface the charge pump reads (usb-connector, battery-connector). The DT omits
+# qcom,decimation; 340 (Gen4) and 1360 (Gen3) are the decimations this repository uses for those gens.
+[thermal]
+connectors = [
+    { name = "usb-connector", label = "pmih010x_usb_therm", reg = 0x747, gen = 4, settle_us = 200, decimation = 340 },
+    { name = "battery-connector", label = "pm8550_conn_therm2", reg = 0x14b, gen = 3, settle_us = 200, decimation = 1360 },
+]
+
 # Stock miro DTB spmi@c42d000 reg-names cnfg/core/chnls/obsrvr and the pm8550@1 flash_led@ee00 node.
 [adt.chosen.erhai-torch.u64]
 sid = 1
@@ -150,6 +161,32 @@ spmi-core = 0x0c400000
 spmi-config = 0x0c42d000
 spmi-observer = 0x0c440000
 spmi-channels = 0x0c500000
+
+# MiCode miro-sm8750.dtsi &pmih010x_eusb2_repeater qcom,param-override-seq, the four tuning
+# registers Linux names for this board: amplitude 0x51=0x0b, HSDISC 0x53=0x07, squelch 0x54=0x03,
+# pre-emphasis 0x57=0x06. The same DT has a host-param-override-seq with other values; the
+# driver's single board table does not carry a role-specific sequence.
+[usb.repeater]
+tuning = [[0x51, 0x0b], [0x53, 0x07], [0x54, 0x03], [0x57, 0x06]]
+
+# MiCode sun.dtsi qupv3_se3_i2c wcd939x_i2c@e (SBU and D+/D- switch, 0x0e) with sun-pinctrl
+# qup1_se3_l0/l1 on gpio44/45, and sun-usb.dtsi maximum-speed "super-speed-plus".
+[usb.host]
+sbu_i2c_address = 0x0e
+sbu_i2c_pins = [44, 45]
+force_gen1 = false
+
+# MiCode miro-sm8750.dtsi pmk8550 sdam@7100 restart@48 bits <1 7>: reboot reason in SDAM2
+# (SID 0, PPID 0x071); mode-bootloader = 0x02, as in pmk8550.dtsi.
+[boot.menu]
+reboot_reason_ppid = 0x071
+reboot_reason_offset = 0x48
+reboot_reason_shift = 1
+reboot_mode_bootloader = 0x02
+
+# MiCode sun.dtsi pinctrl@f000000 qcom,gpios-reserved = <36 37 38 39 74 48 49 50 51>.
+[tlmm]
+reserved_ranges = [[36, 4], [74, 1], [48, 4]]
 
 # Stock miro DTB: PON KPDPWR is power, RESIN is volume down, and PM8550 GPIO6 (active low) is volume up
 # (sm8750-xiaomi-common.dtsi gpio_keys/vol_up, pmk8550.dtsi pwrkey/resin).
@@ -164,8 +201,16 @@ gpio_vol_up_bit = 0x01
 near_volume_bit = 0x04
 
 [display.panel]
-# Stock miro focaltech touch display-coords 0 0 143999 319999 and max-x/max-y 1440/3200.
+# Xiaomi O11U 42 02 0a, single-DSI command-mode DSC panel (1440x3200). Source: stock uefi_a.img
+# Panel_O11U_42_02_0a_dsc_cmd.xml and the dtbo timing nodes. Brightness nits, panel ID
+# registers and VSP/VSN pins are not in the backup and stay unset.
+model = "O11U 42 02 0a"
 active = [1440, 3200]
+links = 1
+mode = "command"
+# dtbo qcom,mdss-dsc-*: version 1.2, 10 bits per component, 8 bpp, slice 720x20, two slices
+# per packet, block prediction.
+dsc = { version = [1, 2], bpc = 10, bpp = 8, slice = [720, 20], slices_per_link = 2, block_prediction = true }
 
 # MiCode/kernel_devicetree 8f4ce6c78e586d82d5459691012aa20ec072af40, qcom/sun.dtsi
 # adspslpi_mem. Only the reservation is needed for the console probe.
