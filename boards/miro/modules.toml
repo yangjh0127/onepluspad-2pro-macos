@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# Console only. No tablet peripherals or storage drivers.
+# Console only. The AppleSEPManager stand-in is what the kept Apple kexts need to link
+# against this kernel; no tablet peripherals or storage drivers.
 drivers = "."
 firmware = "."
 pins = "../../pins"
-modules = []
+modules = ["ARMPlatformStandIn"]
 [group]

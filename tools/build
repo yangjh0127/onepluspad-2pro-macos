@@ -843,10 +843,14 @@ def _layout_names():
     return runpy.run_path(str(REPO / 'tools/installer/layout.py'))
 
 
+def _partition_names():
+    return runpy.run_path(str(REPO / 'tools/partition_names.py'))
+
+
 def firmware_version(esp):
     board = board_files()
     board_cfg = board['CONFIG']
-    layout = _layout_names()
+    names = _partition_names()
     fw_board = {
         'adsp_image': [board_cfg['adsp']['image_base'], board_cfg['adsp']['image_size']],
         'spmi': board_cfg['adt']['chosen']['erhai-torch']['u64'],
@@ -855,8 +859,8 @@ def firmware_version(esp):
         'touch': [board_cfg.get('touch'), board_cfg['display']['panel']['active']],
         'display_scale': board_cfg['adt']['chosen']['u32']['display-scale'],
         'product_name': board_cfg['adt']['product']['string']['product-name'],
-        'esp_name': layout['ESP_NAME'],
-        'linux_rootfs_name': layout.get('LINUX_ROOTFS_NAME') if esp else None,
+        'esp_name': names['ESP_NAME'],
+        'linux_rootfs_name': names['LINUX_ROOTFS_NAME'] if esp else None,
     }
     paths = ['pins/firmware.lock.toml',
              'tools/fw-prepare-diagnostic.py', 'tools/fw-stage-profile.py', 'tools/boot-stage-darwin.py',
@@ -934,7 +938,7 @@ def build_firmware(output, inputs, src, esp):
     build = output / f'firmware{variant}' / version
     build.parent.mkdir(exist_ok=True)
     if not build.exists():
-        layout = _layout_names()
+        names = _partition_names()
         # Publish only a complete source tree; an interrupted compiler can then resume.
         with tempfile.TemporaryDirectory(dir=output) as preparation:
             staged = Path(preparation) / 'source'
@@ -943,10 +947,10 @@ def build_firmware(output, inputs, src, esp):
             if ext4:
                 prep_cmd += ['--ext4', ext4]
             run(*prep_cmd)
-            run(sys.executable, REPO / 'tools/boot-stage-darwin.py', staged, '--esp-name', layout['ESP_NAME'])
+            run(sys.executable, REPO / 'tools/boot-stage-darwin.py', staged, '--esp-name', names['ESP_NAME'])
             if esp:
-                run(sys.executable, REPO / 'tools/uefi-ufs-stage.py', '--tree', staged, '--esp-name', layout['ESP_NAME'],
-                    '--linux-rootfs-name', layout['LINUX_ROOTFS_NAME'])
+                run(sys.executable, REPO / 'tools/uefi-ufs-stage.py', '--tree', staged, '--esp-name', names['ESP_NAME'],
+                    '--linux-rootfs-name', names['LINUX_ROOTFS_NAME'])
             staged.rename(build)
     image = container_image(inputs, src)
     jobs = build_jobs()
@@ -1527,8 +1531,8 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='bundle: print the steps without running them')
     args = parser.parse_args()
     if not have_layout:
-        if args.target not in ('kernel', 'kernel-update'):
-            parser.error('this board supports kernel builds only, see tools/boot-build-diagnostics.py for console probes')
+        if args.target not in ('kernel', 'kernel-update', 'collection', 'firmware', 'boot'):
+            parser.error('this board supports kernel, kernel collection, firmware and boot builds only, see tools/boot-build-diagnostics.py for console probes')
         args.layout = None
     if sys.platform != 'linux':
         parser.error(f'tools/build requires an x86_64 Linux host (got {sys.platform})')

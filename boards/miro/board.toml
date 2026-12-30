@@ -64,6 +64,109 @@ fdr-product-type = "Mac17,11"
 # MobileGestalt_copy_productTypeDescForAnalytics_obj (apsd client-cert provisioning) and OSAnalytics modelCode read /product/sub-product-type.
 sub-product-type = "Mac17,11"
 
+# Redmi K80 Pro stock dtbo (vendor_boot_a.img) qcom,cnss-peach@b0000000: wlan-en-gpio 16,
+# qcom,sw-ctrl-gpio 18, qcom,bt-en-gpio <&pm8550ve 3>, and the PCIe0 perst/clkreq/wake pins of the
+# stock DTB. The six PMU rails and two PHY LDOs are the cnss-peach supply phandles resolved by the
+# dtbo fixups: S4D, L2F, L3F, S3G, S7I, S5F, LDOF1 and LDOG3, the same rails as the tablet board.
+[wifi]
+wlan_en = 16
+sw_ctrl = 18
+perst = 102
+clkreq = 103
+wake = 104
+bt_en = [5, 3]
+
+[[wifi.rails]]
+supply = "vddio"
+regulator = "vreg_l3f_1p8"
+resource = "ldof3"
+initial_mode = "hpm"
+min_mv = 1800
+max_mv = 1800
+
+[[wifi.rails]]
+supply = "vddio1p2"
+regulator = "vreg_l2f_1p2"
+resource = "ldof2"
+initial_mode = "hpm"
+min_mv = 1200
+max_mv = 1200
+
+[[wifi.rails]]
+supply = "vddaon"
+regulator = "vreg_s4d_0p85"
+resource = "smpd4"
+initial_mode = "hpm"
+min_mv = 876
+max_mv = 1036
+
+[[wifi.rails]]
+supply = "vdddig"
+regulator = "vreg_s5f_0p85"
+resource = "smpf5"
+initial_mode = "hpm"
+min_mv = 876
+max_mv = 1000
+
+[[wifi.rails]]
+supply = "vddrfa1p2"
+regulator = "vreg_s7i_1p2"
+resource = "smpi7"
+initial_mode = "hpm"
+min_mv = 1312
+max_mv = 1340
+
+[[wifi.rails]]
+supply = "vddrfa1p8"
+regulator = "vreg_s3g_1p8"
+resource = "smpg3"
+initial_mode = "lpm"
+min_mv = 1860
+max_mv = 2000
+
+[[wifi.rails]]
+supply = "vdda-phy"
+regulator = "vreg_l1j_0p88"
+resource = "ldoj1"
+initial_mode = "hpm"
+min_mv = 880
+max_mv = 920
+
+[[wifi.rails]]
+supply = "vdda-pll"
+regulator = "vreg_l3g_1p2"
+resource = "ldog3"
+initial_mode = "hpm"
+min_mv = 1200
+max_mv = 1256
+
+# Stock miro DTB spmi@c42d000 reg-names cnfg/core/chnls/obsrvr and the pm8550@1 flash_led@ee00 node.
+[adt.chosen.erhai-torch.u64]
+sid = 1
+base = 0xee00
+channel-mask = 0x0f
+max-milliamps = 1000
+spmi-core = 0x0c400000
+spmi-config = 0x0c42d000
+spmi-observer = 0x0c440000
+spmi-channels = 0x0c500000
+
+# Stock miro DTB: PON KPDPWR is power, RESIN is volume down, and PM8550 GPIO6 (active low) is volume up
+# (sm8750-xiaomi-common.dtsi gpio_keys/vol_up, pmk8550.dtsi pwrkey/resin).
+[input]
+pon_ppid = 0x013
+pon_power_bit = 0x80
+pon_vol_up_bit = 0x00
+pon_vol_down_bit = 0x40
+gpio_ppid = 0x18d
+gpio_vol_down_bit = 0x00
+gpio_vol_up_bit = 0x01
+near_volume_bit = 0x04
+
+[display.panel]
+# Stock miro focaltech touch display-coords 0 0 143999 319999 and max-x/max-y 1440/3200.
+active = [1440, 3200]
+
 # MiCode/kernel_devicetree 8f4ce6c78e586d82d5459691012aa20ec072af40, qcom/sun.dtsi
 # adspslpi_mem. Only the reservation is needed for the console probe.
 [adsp]
@@ -88,3 +191,5 @@ base = 0xa7000000
 ramoops_base = 0xa3500000
 console_offset = 0
 console_size = 0x200000
+# SecParti.cfg of the stock miro uefi_a.img, identical to the tablet's firmware member.
+secpart_sha256 = "6970a330bd67203e7d6c05046ad5bf2f2f5e15cb239bfbbe0f33a556339d1c5e"

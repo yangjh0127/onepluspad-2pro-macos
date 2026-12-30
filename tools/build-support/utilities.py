@@ -88,14 +88,14 @@ def version():
     """Content key covering every source, header, pin and tool that builds the native utilities."""
     pin = tomllib.loads((PROJECT / 'pins/kernel-build.lock.toml').read_text())
     board = runpy.run_path(str(PROJECT / 'tools/board.py'))['CONFIG']
-    layout = runpy.run_path(str(PROJECT / 'tools/installer/layout.py'))
+    names = runpy.run_path(str(PROJECT / 'tools/partition_names.py'))
     meta = {
         'container': pin['container'],
         'mac_sdk': pin['mac_sdk'],
         'boot_switch': {
             **{key: board['boot']['stage0'].get(key) for key in (
                 'sdam_offset', 'sdam_stage_offset', 'sdam_of_suffix', 'sdam_header_offset', 'sdam_header_value')},
-            'esp_label': board.get('boot', {}).get('menu', {}).get('esp_label') or layout['ESP_NAME'],
+            'esp_label': board.get('boot', {}).get('menu', {}).get('esp_label') or names['ESP_NAME'],
         },
         'erhaistatus': erhaistatus_pin(),
     }

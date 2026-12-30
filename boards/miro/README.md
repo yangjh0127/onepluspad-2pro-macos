@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # Redmi K80 Pro (miro) · 启动日志实验
 
-只支持临时日志探针、板级设备树和内核构建入口。此板型没有安装布局。不要使用一加平板的安装器、FD 或分区表。
+只支持临时日志探针、板级设备树、内核、内核集合、固件和临时启动镜像。此板型没有安装布局，不要使用一加平板的安装器、分区表，也不要把这些镜像写进 `boot_a`。
 
 ## 先测重启后能否取回日志
 
@@ -39,21 +39,24 @@ fdtget -l miro-live.dtb /reserved-memory
 
 原厂树可能包含设备标识，公开日志前请脱敏。镜像不含 XNU。小米在同一内存区域声明了两个 pmsg 客户端，重启后能否保留标记仍需实机验证。
 
-## XNU 日志路径
+## XNU 临时启动镜像
 
 按 [源码构建](../../docs/BUILD.md) 准备 SDK、KDK 和容器环境。输出与输入目录都放在仓库外。
 
 ```sh
-python3 tools/build --board-dir boards/miro kernel --inputs ../inputs --output ../miro-build
+python3 tools/build --board-dir boards/miro boot --inputs ../inputs --output ../miro-build
 ```
 
-仅有内核 Mach-O 还缺内核集合和适用于本机的固件。已有验证过的机型 FD 和 KC 时，打包入口为
+`boot` 依次编译 XNU、链接内核集合、编译板级 UEFI 固件，再用 `tools/boot-build-kc.py` 打包成 Android v4 启动镜像 `../miro-build/boot.img`。miro 的 `modules.toml` 只链接 `ARMPlatformStandIn`：它顶替的 AppleSEPManager 被保留的 Apple kexts 引用，没有这个替身内核集合无法链接。板级数据（Wi‑Fi 引脚与电源轨、按键、面板分辨率、手电筒 SPMI 地址、`SecParti.cfg`）来自真机 `vendor_boot_a.img` 的合并设备树和原厂 `uefi_a.img`，见 `board.toml` 的注释。
+
+在已解锁、允许临时启动的 K80 Pro 上：
 
 ```sh
-BOARD_DIR="$PWD/boards/miro" python3 tools/boot-build-kc.py --kc ../kernelcollection.bin --fd ../miro.fd --output ../miro-boot.img
+fastboot getvar product
+fastboot boot ../miro-build/boot.img
 ```
 
-打包器省略平板的 GOP 节点和面板 GPIO 读取。FD 的链接地址沿用仓库固件约定，实际内存映射、显示保留区、UEFI 和 XNU 交接尚未在此机验证。DarwinBoot XNU entry 是跳转前的最后一条引导日志。之后出现的 Darwin Kernel Version 等内核输出才能证明 XNU 已经执行。XNU 使用仓库现有的早期控制台补丁，启动参数见 tools/boot-build-kc.py 的 BASE_ARGS。
+镜像不带 AVB 尾部，不写任何分区。固件省略平板的 GOP 节点和面板 GPIO 读取，所以这一版还没有屏幕输出；控制台写入 `ramoops` 区域 `0xa3500000` 的前 2 MiB。回到 Android 后用上面的 `adb` 命令取 `console-ramoops-0`，应能看到引导器与内核的日志（`UEFI SHIM`、`DarwinBoot XNU entry`，以及 XNU 的 `Darwin Kernel Version` 等）。只有这些记录能证明 XNU 已经执行；固件、内核集合和启动镜像已在本机构建通过，但 XNU 在这台手机上的内存映射、UEFI 交接和启动参数尚未实机验证。
 
 ## 地址来源
 

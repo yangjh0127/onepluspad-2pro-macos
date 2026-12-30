@@ -5,10 +5,15 @@
 """Read sgdisk reports and plan the supported board layouts. No device IO."""
 import re
 import runpy
+import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from tools.partition_names import (APFS, EFI, LINUX, ANDROID, NVRAM, ESP_NAME, NVRAM_NAME, LINUX_ROOTFS_NAME,
+                                   MACOS_NAME, TRIPLET, BOOTLOADER)
 BOARD = runpy.run_path(str(REPO / 'tools/board.py'))['CONFIG']
 CFG = BOARD['installer']
 VARIANTS = {v['name']: v for v in BOARD['variants']}
@@ -22,20 +27,6 @@ MIN_DISK_SECTORS = 180 * GIB // SECTOR
 DISK_PRESETS = {1 << (sectors * SECTOR // 10 ** 9).bit_length(): sectors
                 for sectors in (CFG['disk_sectors'], *CFG.get('other_disk_sectors', []))}
 DEFAULT_DISK = next(iter(DISK_PRESETS))
-APFS = '7C3457EF-0000-11AA-AA11-00306543ECAC'
-EFI = 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'
-LINUX = '0FC63DAF-8483-4772-8E79-3D69D8477DE4'
-ANDROID = '1B81E7E6-F50D-419B-A739-2AEEF8DA3335'
-# Project-defined fixed GPT type GUID for the dedicated macOS NVRAM partition (RFC 4122 v4).
-NVRAM = '7E0056A9-C6BC-4A77-BDBA-D5535F1C827B'
-ESP_NAME = 'macos_esp'
-NVRAM_NAME = 'macos_nvram'
-LINUX_ROOTFS_NAME = 'linux_rootfs'
-MACOS_NAME = 'macos'
-# The boot partitions of slot A an installation backs up and restores, and the bootloader's, which are only kept beside them:
-# a tablet upgraded past its fastboot has nothing else of its own to return to.
-TRIPLET = ('boot_a', 'init_boot_a', 'vendor_boot_a')
-BOOTLOADER = ('abl_a', 'abl_b', 'engineering_cdt_a', 'engineering_cdt_b')
 LAYOUT_SYSTEMS = runpy.run_path(str(REPO / 'boot/menu/config.py'))['LAYOUTS']
 LAYOUTS = tuple(LAYOUT_SYSTEMS)
 PARTITIONS = {'android': ['userdata'], 'linux': [LINUX_ROOTFS_NAME, 'linux_data'], 'macos': [MACOS_NAME]}

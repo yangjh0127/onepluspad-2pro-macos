@@ -4,6 +4,7 @@
 a charge pump, a hall sensor or SDAM bytes of its own, configures and links only the drivers it lists."""
 import json
 import os
+import runpy
 from pathlib import Path
 import re
 import shutil
@@ -150,6 +151,44 @@ class BoardDirectory(unittest.TestCase):
         found = self.probe()
         self.assertEqual(found['programs'], ['usr/local/bin/erhai-bench'])
         self.assertTrue(found['identity'].startswith('example-macos '))
+
+    def test_a_board_without_an_installer_builds_kernel_collection_firmware_and_boot(self):
+        """A board still being brought up has no partition layout; its firmware and boot image need only the fixed
+        partition names, not the installer's partition sizes."""
+        toml = self.board / 'board.toml'
+        sections = re.split(r'(?m)^(?=\[)', toml.read_text())
+        toml.write_text(''.join(text for text in sections
+                                if not text.startswith(('[installer', '[[installer', '[[variants'))))
+        cfg = tomllib.loads(toml.read_text())
+        self.assertNotIn('installer', cfg)
+        self.assertNotIn('variants', cfg)
+        self.assertIn('boot', cfg)
+        # firmware_version runs on every firmware and boot build and reads the ESP name from the shared names,
+        # so it must not load the installer layout.
+        code = ('import runpy, sys; from pathlib import Path; '
+                'b = runpy.run_path(sys.argv[1] + "/tools/build"); '
+                'print(b["firmware_version"](False)); print(b["_partition_names"]()["ESP_NAME"])')
+        out = subprocess.check_output([sys.executable, '-c', code, str(REPO)], cwd=REPO, text=True,
+                                      env=dict(os.environ, BOARD_DIR=str(self.board))).splitlines()
+        self.assertEqual(out[-1], 'macos_esp')
+        refused = subprocess.run([sys.executable, str(REPO / 'tools/build'), '--board-dir', str(self.board),
+                                  'desktop', '--inputs', str(self.root / 'inputs'), '--output', str(self.root / 'out')],
+                                 capture_output=True, text=True)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('kernel, kernel collection, firmware and boot builds only', refused.stderr)
+
+    def test_the_shared_partition_names_match_the_installer_layout(self):
+        names = runpy.run_path(str(REPO / 'tools/partition_names.py'))
+        keys = ('ESP_NAME', 'NVRAM_NAME', 'LINUX_ROOTFS_NAME', 'MACOS_NAME', 'APFS', 'EFI', 'LINUX', 'ANDROID',
+                'NVRAM', 'TRIPLET', 'BOOTLOADER')
+        code = ('import json, runpy, sys; m = runpy.run_path(sys.argv[1]); '
+                'print(json.dumps({k: m[k] for k in ' + repr(keys) + '}))')
+        out = subprocess.check_output([sys.executable, '-c', code, str(REPO / 'tools/installer/layout.py')],
+                                      cwd=REPO, text=True, env=dict(os.environ, BOARD_DIR=str(ERHAI)))
+        layout = json.loads(out)
+        for key in keys:
+            expected = list(names[key]) if isinstance(names[key], tuple) else names[key]
+            self.assertEqual(expected, layout[key], key)
 
     def test_the_option_wants_a_board_directory(self):
         command = [sys.executable, REPO / 'tools/build', '--board-dir']

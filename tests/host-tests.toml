@@ -1110,7 +1110,7 @@ run = "python3 -m unittest tests/build/test_desktop_collection.py"
 
 [[test]]
 name = "build-cache"
-paths = ["tests/build/", "tools/build", "tools/build-support/", "tools/boot-build-kc.py", "tools/boot-switch/", "tools/installer-pack", "tools/installer/sparse.py", "tools/project_identity.py", "boards/erhai/board.toml", "boot/stage0/handoff.h", "image/org.erhai.boot-healthy.plist"]
+paths = ["tests/build/", "tools/build", "tools/build-support/", "tools/partition_names.py", "tools/installer/layout.py", "tools/boot-build-kc.py", "tools/boot-switch/", "tools/installer-pack", "tools/installer/sparse.py", "tools/project_identity.py", "boards/erhai/board.toml", "boot/stage0/handoff.h", "image/org.erhai.boot-healthy.plist"]
 run = "python3 tests/build/test_build_cache.py"
 
 [[test]]
@@ -1120,7 +1120,7 @@ run = "python3 tests/build/test_kc_hooks.py"
 
 [[test]]
 name = "board-dir"
-paths = ["tests/build/test_board_dir.py", "tools/board.py", "tools/build", "tools/build-support/", "tools/boot-hook.py", "tools/installer/layout.py", "drivers/soc/usb/host/board-header.py", "boards/erhai/"]
+paths = ["tests/build/test_board_dir.py", "tools/board.py", "tools/build", "tools/build-support/", "tools/boot-hook.py", "tools/installer/layout.py", "tools/partition_names.py", "drivers/soc/usb/host/board-header.py", "boards/erhai/"]
 run = "python3 tests/build/test_board_dir.py"
 
 [[test]]
