@@ -297,6 +297,12 @@ logical_sizes = [[720, 1600]]
 image_base = 0x9ee00000
 image_size = 0x4580000
 
+[gpu]
+# NativeUfs calls sm8750_bandwidth and sm8750_cpu_storage_boost from the GPU and thermal kexts. miro has no
+# desktop layout yet, so no WindowServer reserve is claimed: the cap auto-scales and the reserve stays zero.
+mapped_cap_mib = 0
+render_reserve_mib = 0
+
 [boot]
 # qcom/miro-sm8750-overlay.dts xiaomi,miboard-id, first cell.
 mi_board_id = 3
