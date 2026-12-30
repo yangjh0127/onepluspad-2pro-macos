@@ -47,7 +47,7 @@ fdtget -l miro-live.dtb /reserved-memory
 python3 tools/build --board-dir boards/miro boot --inputs ../inputs --output ../miro-build
 ```
 
-`boot` 依次编译 XNU、链接内核集合、编译板级 UEFI 固件，再用 `tools/boot-build-kc.py` 打包成 Android v4 启动镜像 `../miro-build/boot.img`。miro 链接 `ARMPlatformStandIn` 和 `NativeGopDisplay`，通过启动帧缓冲显示，不接管 DSI、背光或电源。板级数据（Wi‑Fi 引脚与电源轨、按键、面板分辨率、手电筒 SPMI 地址、`SecParti.cfg`）来自真机 `vendor_boot_a.img` 的合并设备树和原厂 `uefi_a.img`，见 `board.toml` 的注释。
+`boot` 依次编译 XNU、链接内核集合、编译板级 UEFI 固件，再用 `tools/boot-build-kc.py` 打包成 Android v4 启动镜像 `../miro-build/boot.img`。miro 链接 `ARMPlatformStandIn`、`Sm8750Gpu`、`Sm8750Thermal`、`NativeUfs`、`NativeRamBlock`、`NativeGopDisplay`、`SoftwareAES` 和 `ErhaiBootMailbox`，通过启动帧缓冲显示，不接管 DSI、背光或电源。板级数据（Wi‑Fi 引脚与电源轨、按键、面板分辨率、手电筒 SPMI 地址、`SecParti.cfg`）来自真机 `vendor_boot_a.img` 的合并设备树和原厂 `uefi_a.img`，见 `board.toml` 的注释。
 
 在已解锁、允许临时启动的 K80 Pro 上：
 
@@ -58,7 +58,7 @@ fastboot boot ../miro-build/boot.img
 
 镜像不带 AVB 尾部，不写任何分区。原厂 O11U 42 02 0a 和 0b 的 UEFI 配置均为 1440×3200、120 Hz、命令模式自动刷新。固件假定原厂引导器会继续从开机帧缓冲读图，按每行 5760 字节向 XNU 传递 32 位像素。原厂引导器实际行长和面板持续刷新仍需实测。加载器会清屏，黑屏时也应检查启动记录。
 
-控制台写入 `ramoops` 区域 `0xa3500000` 的前 2 MiB。回到 Android 后用上面的 `adb` 命令取 `console-ramoops-0`，应能看到引导器与内核的日志（`UEFI SHIM`、`DarwinBoot XNU entry`，以及 XNU 的 `Darwin Kernel Version` 等）。只有这些记录能证明 XNU 已经执行；固件、内核集合和启动镜像已在本机构建通过，但 XNU 在这台手机上的内存映射、UEFI 交接和启动参数尚未实机验证。
+控制台写入 `ramoops` 区域 `0xa3500000` 的前 2 MiB。临时启动时日志显示在屏幕上；Android 的 `pstore` 只保留 `pmsg-ramoops-0` 或为空，暂时取不到 `console-ramoops-0`。实机已看到 `UEFI SHIM` 之后的 XNU 内核日志：`Darwin Kernel Version`、`NativeGopDisplay: started, display 1440x3200 at 120 Hz`、`NativeRamBlock: RAM window ... DRAM total 12288 MiB` 和 `Sm8750Thermal` 的温区读数。没有 Data seed 时内核停在这里，等 `erhai-reset-after=300` 到期后由 PSCI 复位回 Android；还没有系统盘、桌面和安装布局。
 
 ## 面板交接
 
