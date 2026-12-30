@@ -75,6 +75,12 @@ class BoardDirectory(unittest.TestCase):
                                 stdout=subprocess.PIPE, text=True, check=True)
         return json.loads(result.stdout.splitlines()[-1])
 
+    def test_in_tree_board_reaches_the_build_container(self):
+        code = 'import runpy; print(runpy.run_path("tools/board.py")["docker_args"]())'
+        args = subprocess.check_output([sys.executable, '-c', code], cwd=REPO, text=True,
+                                       env=dict(os.environ, BOARD_DIR=str(REPO / 'boards/miro')))
+        self.assertEqual(args.strip(), "['-e', 'BOARD_DIR=/project/boards/miro']")
+
     def test_only_what_the_board_has(self):
         found = self.probe()
         self.assertEqual(found['modules'], tomllib.loads(MANIFEST)['modules'])

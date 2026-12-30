@@ -34,6 +34,6 @@ def container_path(path):
 def docker_args():
     """What a container run with this repository at /project needs to find the board."""
     if not _OUTSIDE:
-        return []
+        return [] if DIR == DEFAULT else ['-e', f'BOARD_DIR={container_path(DIR)}']
     mounts = [arg for path in PATHS for arg in ('-v', f'{path}:{container_path(path)}:ro')]
     return [*mounts, '-e', f'BOARD_DIR={container_path(DIR)}']
