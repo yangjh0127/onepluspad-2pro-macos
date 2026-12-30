@@ -1,0 +1,34 @@
+LicenseRef-Xiaomi-Miro-Stock
+
+This identifier marks files taken unchanged from the Redmi K80 Pro (miro)
+HyperOS 3.0.303.8.WOMCNXM stock package
+([miro]_HyperOS3.0.303.8.WOMCNXM_8a51746a23_26.08.05.20.54_A16_Kinaxie.zip). It
+records where the files come from. It is not a licence and grants no rights.
+
+Source
+  boards/miro/pins/vendor-firmware.lock.toml records the package's SHA-256
+  (archive_sha256). The marked files are members of these partition images
+  in that package:
+    modem.img       WCN7860 Wi-Fi firmware (/image/peach)
+    vendor.img      Adreno 830 GPU firmware (/firmware)
+    odm.img         GPU zap shader, Iris VPU video firmware and touch
+                    firmware (/firmware)
+    uefi.img        SecParti.cfg
+
+Rights
+  The files remain the property of their rights holders, including Xiaomi,
+  Qualcomm and their licensors, and their original terms apply. No separate
+  licence permitting their redistribution was found. Knowing the source and
+  the hashes of a file does not establish permission to redistribute it.
+
+Why the files are included
+  The files are stock inputs of the Redmi K80 Pro board, provided with the
+  miro board definition so that each user does not have to download the full
+  update package and extract them. Per-device calibration, identity data and
+  credentials are not included.
+
+Removal
+  A rights holder who objects to the distribution of these files can ask
+  for their removal by opening an issue in this repository. The files will
+  be removed. They remain available as members of the update package named
+  above.

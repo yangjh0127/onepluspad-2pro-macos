@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
+# No model variants: one K80 Pro product, no per-model Wi-Fi file.
+variants = []
+
 [project]
 name = "onepluspad-2pro-macos"
 product_zh = "REDMI K80 Pro"
@@ -139,6 +142,48 @@ resource = "ldog3"
 initial_mode = "hpm"
 min_mv = 1200
 max_mv = 1256
+
+# WCN7860 firmware from the miro HyperOS package (modem.img /image/peach and odm.img
+# /etc/wifi/peach), sha256 of the files as extracted. sbl_sha256 is the first 512 KiB of
+# amss20.bin (kMhiSblBytes in Sm8750Wifi/WifiHw.h).
+[[wifi.firmware]]
+name = "amss20.bin"
+size = 6930496
+sha256 = "fbf5171fa6320768fc0f0309ff9b6e79e90b2384ffb3baf80f2ac498d1cc3e11"
+sbl_sha256 = "d45e461e9e440dbdefb22dfe2554739d7805c9699fba274d9b03e8873ecf175f"
+
+[[wifi.firmware]]
+name = "phy_ucode20.elf"
+size = 290816
+sha256 = "7de8eca998b789e20a227c346790de935e46b08ffc59892a1fc9ce83d4fd284e"
+
+[[wifi.firmware]]
+name = "aux_ucode20.elf"
+size = 61440
+sha256 = "e57403a20d2002fef851744c6d5c01f0746be6dd032ae949d20d0cb17340118d"
+
+[[wifi.firmware]]
+name = "bdwlan.elf"
+size = 125420
+sha256 = "00e7770b9ba418709f92283bb73dd7967f44421c63ffb32d8774b60ce249d268"
+
+[[wifi.firmware]]
+name = "regdb.bin"
+size = 24278
+sha256 = "fb27c41cc597da6630bfd9c6581cde4c18f4f84a7ea14f26bf532d91cd0dcf12"
+
+[[wifi.firmware]]
+name = "qdss_trace_config_v2.cfg"
+size = 6241
+sha256 = "17a855ff76656f3f8ea2571e2523a52a20d0ce036f42bd5728dcae49425ad889"
+
+# MiCode sun.dtsi video_mem@9c300000 (0x800000), and the Iris VPU firmware from the miro package
+# (odm.img /firmware/vpu35_4v.mbn).
+[video]
+carveout_base = 0x9c300000
+carveout_size = 0x800000
+firmware_name = "qcom/sm8750/miro/vpu35_4v.mbn"
+firmware_path = "Sm8750Video/vpu35_4v.mbn"
 
 # MiCode kernel_devicetree miro-sm8750.dtsi vadc@9000 channels and thermal-zones: conn_therm is
 # pmih010x_usb_therm (PMIH0108 SID 7, ADC5 Gen4, AMUX THM4, reg 0x747, qcom,hw-settle-time 200),
