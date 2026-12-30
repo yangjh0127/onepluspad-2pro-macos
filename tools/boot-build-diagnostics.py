@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Build temporary Android v2 image with a register-only watchdog entry."""
+"""Build a temporary watchdog diagnostic or a v4 live console probe."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -21,8 +21,9 @@ def shim(work, fd_size, config, args, *, main=None, appended_bytes=0):
     # Keep SMC32 operands within MOVZ's unsigned 16-bit immediate range.
     operations = {"bark": (8, args.bark, 65535), "bite": (8, 65535, args.bite),
                   "both": (8, args.bark, args.bite), "control": (5, 3, 0), "ping": (7, 0, 0)}
-    sequence = args.sequence.split(",")
-    if not (all(op in operations for op in sequence) and "control" in sequence and
+    probe = main == SOURCE / "console.c"
+    sequence = [] if probe else args.sequence.split(",")
+    if not probe and not (all(op in operations for op in sequence) and "control" in sequence and
             ("both" in sequence or {"bark", "bite"}.issubset(sequence))):
         raise ValueError("Incomplete watchdog sequence")
     (work / "sequence.inc").write_text("".join("watchdog %s, %s, %s\n" % operations[op] for op in sequence))
@@ -30,13 +31,20 @@ def shim(work, fd_size, config, args, *, main=None, appended_bytes=0):
              "-ffreestanding", "-fno-stack-protector", "-fpie", "-fvisibility=hidden",
              "-I", ROOT / "firmware/diagnostic", "-I", work,
              f"-DFD_BASE={config['base']}", f"-DFD_BYTES={fd_size}",
-             f"-DCONSOLE_BASE={args.ramoops_base + config['console_offset']}", f"-DCONSOLE_SIZE={config['console_size']}",
-             f"-DPANEL_GPIO_CFG={TLMM + BOARD['CONFIG']['display']['panel']['power']['reset_gpio'] * 0x1000:#x}UL"]
+             f"-DCONSOLE_BASE={args.ramoops_base + config['console_offset']}", f"-DCONSOLE_SIZE={config['console_size']}"]
+    boot = BOARD["CONFIG"]["boot"]
+    sources = [SOURCE / "entry.S", main or SOURCE / "diagnostic.c"]
+    if "mi_board_id" in boot:
+        flags.append(f"-DMI_BOARD_ID={boot['mi_board_id']}")
+        sources.append(ROOT / "boot/darwin/ErhaiMemoryFdt.c")
+    if main == ROOT / "boot/darwin/shim.c" and not boot.get("headless"):
+        pin = BOARD["CONFIG"]["display"]["panel"]["power"]["reset_gpio"]
+        flags.append(f"-DPANEL_GPIO_CFG={TLMM + pin * 0x1000:#x}UL")
     objects = []
-    for name in ["entry.S", "diagnostic.c"]:
-        obj = work / (name + ".o")
+    for src in sources:
+        obj = work / (src.name + ".o")
         run("clang", *flags, "-mgeneral-regs-only",
-            "-c", main if main and name == "diagnostic.c" else SOURCE / name, "-o", obj)
+            "-c", src, "-o", obj)
         objects.append(obj)
     image_bytes = f"payload+{fd_size + appended_bytes}"
     elf = work / "shim.elf"
@@ -72,20 +80,32 @@ def write_v2(path, prefix, payload, dtb):
 def main():
     board = BOARD["CONFIG"]["boot"]["firmware"]
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("fd", "dtb", "output"):
-        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--console-probe", action="store_true", help="check the live ramoops console and reboot without entering firmware")
+    parser.add_argument("--fd", type=Path)
+    parser.add_argument("--dtb", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
     integer = lambda s: int(s, 0)
     parser.add_argument("--ramoops-base", type=integer, default=board["ramoops_base"])
     parser.add_argument("--sequence", default="bark,bite,control,ping")
     parser.add_argument("--bark", type=int, default=20000)
     parser.add_argument("--bite", type=int, default=23000)
     args = parser.parse_args()
-    dtb, fd = args.dtb.read_bytes(), args.fd.read_bytes()
+    if args.console_probe:
+        if args.fd or args.dtb or "mi_board_id" not in BOARD["CONFIG"]["boot"] or args.ramoops_base != board["ramoops_base"]:
+            parser.error("console probe requires a Xiaomi board and its stock console and device tree")
+    elif not args.fd or not args.dtb or "mi_board_id" in BOARD["CONFIG"]["boot"]:
+        parser.error("FD diagnostics require --fd and --dtb on a supported firmware board")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
-        prefix = shim(Path(tmp), len(fd), board, args)
         path = Path(tmp) / "diagnostic.img"
-        write_v2(path, prefix, fd, dtb)
+        if args.console_probe:
+            hook = runpy.run_path(str(ROOT / "tools/boot-hook.py"))
+            probe = shim(Path(tmp), 0, board, args, main=SOURCE / "console.c")
+            path.write_bytes(hook["write_v4_boot"](probe))
+        else:
+            fd = args.fd.read_bytes()
+            prefix = shim(Path(tmp), len(fd), board, args)
+            write_v2(path, prefix, fd, args.dtb.read_bytes())
         path.replace(args.output)
 
 if __name__ == "__main__":

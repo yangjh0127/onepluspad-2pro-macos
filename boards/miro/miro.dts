@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// MiCode/kernel_devicetree 8f4ce6c78e586d82d5459691012aa20ec072af40: qcom/sun.dtsi
+// (SM8750 reservations), miro-sm8750-overlay.dts and miro-sm8750.dtsi (board and VM).
+/dts-v1/;
+/include/ "sm8750.dtsi"
+/ {
+    model = "Redmi K80 Pro";
+    compatible = "xiaomi,miro", "qcom,sm8750";
+    xiaomi,miboard-id = <3 0>;
+    memory@0 {
+        device_type = "memory";
+        /* XNU_RAM_REG */
+    };
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        ramoops@a3500000 {
+            compatible = "ramoops";
+            reg = <0 0xa3500000 0 0x400000>;
+            console-size = <0x200000>;
+            pmsg-size = <0x200000>;
+        };
+        gunyah-hyp@80000000 { reg = <0 0x80000000 0 0x1200000>; no-map; };
+        lost-reg-mem@9b09c000 { reg = <0 0x9b09c000 0 0x4000>; no-map; };
+        lost-reg-mem2@9eb80000 { reg = <0 0x9eb80000 0 0x80000>; no-map; };
+        oem-vm@f8800000 { reg = <0 0xf8800000 0 0x3800000>; };
+        shm@fc000000 { reg = <0 0xfc000000 0 0x400000>; no-map; };
+    };
+};
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "E"; };
+&cpu4 { unixnu,cluster-type = "E"; };
+&cpu5 { unixnu,cluster-type = "E"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };

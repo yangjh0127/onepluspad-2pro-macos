@@ -260,13 +260,16 @@ def main():
         persistent = any(a.startswith("data-persist=") and a != "data-persist=0" for a in args.boot_args.split())
         write_identity_with_tail(config_path, identity_path, boot_args_tail, persistent, args.product)
         (device / "board.toml").symlink_to(identity_path)
-        (device / "configs/k27-gop-display.toml").symlink_to(BOARD["GOP"])
+        headless = board["boot"].get("headless", False)
+        if not headless:
+            (device / "configs/k27-gop-display.toml").symlink_to(BOARD["GOP"])
         stage_adt_sources(work)
         tree = work / "erhai.adt"
         hardware = args.board_dtb or board_dtb(work, work / BOARD_DTB)
         subprocess.run([sys.executable, generator, tree, "--dtb-in", hardware, "--identity", identity_path,
                         *(["--root-volume-uuid", args.root_volume_uuid] if args.root_volume_uuid else []),
                         "--unique-chip-id", args.unique_chip_id, "--no-bt-address",
+                        *(["--no-gop-display"] if headless else []),
                         *(["--data"] if args.data_seed else []), *(["--trust"] if args.trust_cache else [])],
                        check=True, env=dict(os.environ, UNIXNU_RESEARCH=str(work), PYTHONDONTWRITEBYTECODE="1"))
         fields = [path.read_bytes() if path else b"" for path in (args.kc, tree, args.data_seed, args.trust_cache)]

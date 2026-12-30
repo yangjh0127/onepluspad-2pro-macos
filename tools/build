@@ -1470,9 +1470,12 @@ def main():
         if not (board_dir / 'modules.toml').is_file():
             selection.error(f'--board-dir {board_dir}: no modules.toml')
         os.environ['BOARD_DIR'] = str(board_dir.resolve())
-    layout_mod = _layout_names()
-    layouts = layout_mod['LAYOUTS']
-    presets = sorted(layout_mod['DISK_PRESETS'])
+    # A console-only board can build XNU before its partition layout is known.
+    have_layout = 'installer' in board_files()['CONFIG']
+    if have_layout:
+        layout_mod = _layout_names()
+        layouts = layout_mod['LAYOUTS']
+        presets = sorted(layout_mod['DISK_PRESETS'])
     parser = argparse.ArgumentParser(description=__doc__, parents=[selection])
     parser.add_argument('target', choices=['kernel', 'collection', 'firmware', 'stage0', 'boot', 'volumes', 'graphics', 'desktop', 'wifi', 'rotate', 'kernel-update', 'utilities', 'torch', 'dp', 'camera', 'bundle', 'prebuilt'])
     parser.add_argument('--output', type=Path, required=True, help='new or empty build directory')
@@ -1496,19 +1499,20 @@ def main():
     parser.add_argument('--trust-cache', type=Path, help='matching desktop trust cache for boot')
     parser.add_argument('--recipe', type=Path, help='private account/overlay TOML for volumes')
     parser.add_argument('--disk-size-mib', type=int, help='the system disk\'s size in MiB (default: 102400)')
-    parser.add_argument('--layout', choices=layouts,
-                        help='size the system disk to fill the macos partition of this install layout (desktop, volumes); bundle for it')
-    parser.add_argument('--model', choices=layout_mod['VARIANTS'], default=layout_mod['DEFAULT_MODEL'],
-                        help='the tablet model (desktop, volumes, wifi, bundle; default: %(default)s): '
-                             'the partition sizes and board files that differ between models')
-    parser.add_argument('--disk-gib', type=int, choices=presets, default=layout_mod['DEFAULT_DISK'],
-                        help='target UFS SKU in GB for layout Data sizing (default: %(default)s)')
-    parser.add_argument('--disk-sectors', type=int,
-                        help='exact 4096-byte disk sectors from target GPT (overrides --disk-gib)')
-    parser.add_argument('--android-gib', type=int,
-                        help='Android userdata allocation in GiB (default: board minimum)')
-    parser.add_argument('--linux-gib', type=int,
-                        help='total Linux (linux_rootfs + linux_data) allocation in GiB (default: 50/50 split)')
+    if have_layout:
+        parser.add_argument('--layout', choices=layouts,
+                            help='size the system disk to fill the macos partition of this install layout (desktop, volumes); bundle for it')
+        parser.add_argument('--model', choices=layout_mod['VARIANTS'], default=layout_mod['DEFAULT_MODEL'],
+                            help='the tablet model (desktop, volumes, wifi, bundle; default: %(default)s): '
+                                 'the partition sizes and board files that differ between models')
+        parser.add_argument('--disk-gib', type=int, choices=presets, default=layout_mod['DEFAULT_DISK'],
+                            help='target UFS SKU in GB for layout Data sizing (default: %(default)s)')
+        parser.add_argument('--disk-sectors', type=int,
+                            help='exact 4096-byte disk sectors from target GPT (overrides --disk-gib)')
+        parser.add_argument('--android-gib', type=int,
+                            help='Android userdata allocation in GiB (default: board minimum)')
+        parser.add_argument('--linux-gib', type=int,
+                            help='total Linux (linux_rootfs + linux_data) allocation in GiB (default: 50/50 split)')
     parser.add_argument('--esp-files', type=Path, help='bundle: extra shared ESP file tree')
     parser.add_argument('--installer-image', type=Path, metavar='FILE',
                         help='bundle: the RAM environment tools/install works in, sealed to fill boot_a, of a board with its own')
@@ -1522,6 +1526,10 @@ def main():
     parser.add_argument('--dist', type=Path, help='prebuilt: output directory for prebuilt release archives and manifest')
     parser.add_argument('--dry-run', action='store_true', help='bundle: print the steps without running them')
     args = parser.parse_args()
+    if not have_layout:
+        if args.target not in ('kernel', 'kernel-update'):
+            parser.error('this board supports kernel builds only, see tools/boot-build-diagnostics.py for console probes')
+        args.layout = None
     if sys.platform != 'linux':
         parser.error(f'tools/build requires an x86_64 Linux host (got {sys.platform})')
     if args.persistent_data and (args.target not in ('boot', 'desktop', 'collection', 'wifi', 'rotate') or
@@ -1576,9 +1584,11 @@ def main():
         parser.error('--esp-files, --installer-image and --dry-run require bundle')
     if args.reboot_to_bootloader and args.target != 'stage0':
         parser.error('--reboot-to-bootloader requires stage0')
-    sectors = args.disk_sectors or layout_mod['DISK_PRESETS'][args.disk_gib]
-    data_size = (disk_capacity(args.layout, args.model, disk_sectors=sectors, android_gib=args.android_gib,
-                               linux_gib=args.linux_gib) if args.layout else args.disk_size_mib or 102400)
+    data_size = args.disk_size_mib or 102400
+    if args.layout:
+        sectors = args.disk_sectors or layout_mod['DISK_PRESETS'][args.disk_gib]
+        data_size = disk_capacity(args.layout, args.model, disk_sectors=sectors, android_gib=args.android_gib,
+                                  linux_gib=args.linux_gib)
     output = args.output.resolve()
     if output.is_relative_to(REPO):
         parser.error('Build outside the source repository to keep Apple and stock files local')

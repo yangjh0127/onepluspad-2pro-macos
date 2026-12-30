@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Console only. No tablet peripherals or storage drivers.
+drivers = "."
+firmware = "."
+pins = "../../pins"
+modules = []
+[group]

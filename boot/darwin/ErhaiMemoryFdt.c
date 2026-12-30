@@ -506,6 +506,69 @@ static int em_list_has(const em_u8 *data, em_u32 len, const char *want)
     return 0;
 }
 
+// The Android bootloader supplies a merged tree. Only direct children of /reserved-memory
+// own carve-outs. The Xiaomi pmsg clients under /soc describe the same RAM again.
+int em_check_console(const void *fdt, em_size cap, em_u32 board_id, em_u64 base, em_u32 size)
+{
+    struct em_fdt h;
+    struct em_fdt_token t;
+    if (!em_fdt_open(fdt, cap, &h) || size <= 12 || base > ~0ULL - size) return 0;
+    int board = 0, reserved = 0, found = 0, enabled = 0, ramoops = 0;
+    em_u32 console = 0, pmsg = 0, bytes = 0;
+    const em_u8 *reg = 0;
+    // Also reject a firmware memreserve entry that claims these bytes.
+    for (em_u32 pos = h.off_mem_rsvmap; ; pos += 16) {
+        if (pos > h.totalsize || h.totalsize - pos < 16) return 0;
+        em_u64 start = em_be64(h.blob + pos), length = em_be64(h.blob + pos + 8);
+        if (!start && !length) break;
+        if (start > ~0ULL - length || (start < base + size && start + length > base)) return 0;
+    }
+    while (em_fdt_next(&h, &t)) {
+        if (t.tag == EM_FDT_END) return board && found;
+        if (t.tag == EM_FDT_PROP && t.depth == 0 && em_streq(t.name, "xiaomi,miboard-id")) {
+            board = t.len == 8 && em_be32(t.data) == board_id && em_be32(t.data + 4) == 0;
+        }
+        if (t.depth == 1 && t.tag == EM_FDT_BEGIN) {
+            reserved = em_streq(t.name, "reserved-memory");
+        }
+        if (reserved && t.depth == 1 && t.tag == EM_FDT_PROP) {
+            if (em_streq(t.name, "status") && !em_status_is_okay(t.data, t.len)) return 0;
+            if (em_streq(t.name, "ranges") && t.len) return 0;
+            if ((em_streq(t.name, "#address-cells") || em_streq(t.name, "#size-cells")) &&
+                (t.len != 4 || em_be32(t.data) != 2)) return 0;
+        }
+        if (!reserved || t.depth != 2) continue;
+        if (t.tag == EM_FDT_BEGIN) {
+            enabled = 1;
+            ramoops = 0;
+            console = pmsg = bytes = 0;
+            reg = 0;
+        } else if (t.tag == EM_FDT_PROP) {
+            if (em_streq(t.name, "status")) enabled = em_status_is_okay(t.data, t.len);
+            if (em_streq(t.name, "compatible")) ramoops = em_list_has(t.data, t.len, "ramoops");
+            if (em_streq(t.name, "reg")) {
+                if (reg) return 0;
+                reg = t.data;
+                bytes = t.len;
+            }
+            if (em_streq(t.name, "console-size") && t.len == 4) console = em_be32(t.data);
+            if (em_streq(t.name, "record-size") && (t.len != 4 || em_be32(t.data))) return 0;
+            if (em_streq(t.name, "pmsg-size") && t.len == 4) pmsg = em_be32(t.data);
+        } else if (t.tag == EM_FDT_END_NODE && enabled && reg) {
+            if (!bytes || bytes % 16) return 0;
+            for (em_u32 i = 0; i < bytes; i += 16) {
+                em_u64 start = em_be64(reg + i), length = em_be64(reg + i + 8);
+                if (start > ~0ULL - length) return 0;
+                if (start >= base + size || start + length <= base) continue;
+                if (found || !ramoops || bytes != 16 || start != base || console != size ||
+                    length != (em_u64)console + pmsg) return 0;
+                found = 1;
+            }
+        }
+    }
+    return 0;
+}
+
 struct em_find_frame {
     em_u8  status_ok;
     em_u8  match;
