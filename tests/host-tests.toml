@@ -499,7 +499,7 @@ run = "cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-s
 
 [[test]]
 name = "gpu-bin-selection"
-paths = ["drivers/soc/gpu/", "drivers/board/erhai/gpu/"]
+paths = ["drivers/soc/gpu/", "drivers/board/erhai/gpu/", "boards/miro/gpu/"]
 run = '''
 a=drivers/soc/gpu/Sm8750Gpu/adreno830
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$a/platform/sm8750" -I"$a" -Idrivers/soc/gpu -Idrivers/board/erhai/gpu -Idrivers/common/include drivers/soc/gpu/tests/bin-selection.c "$a/platform/sm8750/Sm8750SocInfo.c" -o "$OUT/t"
