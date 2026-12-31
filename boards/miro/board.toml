@@ -223,6 +223,18 @@ sbu_i2c_address = 0x0e
 sbu_i2c_pins = [44, 45]
 force_gen1 = false
 
+# Live vendor_boot FDT pmic_glink, dtbo fragments 29 and 47.
+[power]
+battery_layout = "mca"
+glink_channel = "PMIC_RTR_ADSP_APPS"
+ucsi_connector = 1
+
+# dtbo fragment 45, bq27z561@55 on qupv3_se5_i2c, one 6000 mAh cell.
+[power.gauge]
+tlmm = 0x0f100000
+pins = [52, 53]
+address = 0x55
+
 # MiCode miro-sm8750.dtsi pmk8550 sdam@7100 restart@48 bits <1 7>: reboot reason in SDAM2
 # (SID 0, PPID 0x071); mode-bootloader = 0x02, as in pmk8550.dtsi.
 [boot.menu]
@@ -330,6 +342,11 @@ spi_max_hz = 15000000
 vendor_id = 0x610
 product_id = 0x4202
 logical_sizes = [[720, 1600]]
+
+# DP over the Type-C combo PHY (stock dtbo fragment 74, dp_display@af54000).
+# SM8750 LM4/5 are separate from the internal single DSI path.
+[display.external]
+mixers = [4, 5]
 
 # Stock vendor_boot FDT: adspslpi, q6_adsp_dtb, smem, aop_cmd_db and soccp.
 # SMEM takes TCSR lock 3 (syscon@1f40000 + 3 * 0x1000). The AP uses

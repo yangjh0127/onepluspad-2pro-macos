@@ -30,21 +30,11 @@
 #include <kern/thread.h>
 
 namespace erhaipower {
-constexpr uint32_t pdUp = 0x1fffffff;
-constexpr unsigned slots = 32;
-struct Frame {
-    uint32_t epoch, pd, size;
-    uint8_t bytes[SM8750_CONTRACT_REQUEST_MAX];
-};
-struct Runtime {
-    IOService *service;
-    Sm8750AdspChannel *channel;
-    IOLock *lock;
-    bool registered, up, wake;
-    uint32_t epoch, head, count, dropped;
-    Frame inbox[slots];
-};
-static Runtime runtime;
+static constexpr bool boardOwner(uint32_t owner) { return owner == PBM_OWNER || owner == kPenHboostOwner; }
+}
+#include "PmicTransport.h"
+
+namespace erhaipower {
 // Low 32 bits hold the charge limit; high 32 bits hold CHLS byte 1. One atomic
 // keeps the SMC pair in one snapshot.
 static uint64_t chargeState;
@@ -54,10 +44,6 @@ static bool refreshNow;
 static IOPMDriverAssertionID awake; // held while the AP supervises a charge
 static uint64_t relinkAt, relinkMs; // UCSI quarantine recovery
 static uint32_t relinks;
-static IOLock *snapshotLock;
-static Sm8750UsbcObservation observation;
-static uint32_t observationGeneration;
-static uint32_t observationPD;
 // The charge pump driver's side (PumpLink.h). The wake-up is set without a lock, so the pump can attach before this
 // driver starts; the rest is under runtime.lock.
 struct PumpLinkState {
@@ -81,8 +67,6 @@ struct PenLinkState {
     PenHboostBridge bridge;
 };
 static PenLinkState penLink;
-static erhaipower::UsbcWakeSlot usbcWake;
-static erhaipower::UsbcWakeTracker usbcWakeTracker;
 // The fuel gauge the AP reads itself (ErhaiGauge.h), at the I2C address DarwinLoader found in the live device tree;
 // 0 where the charger firmware reads the gauge. Only the worker uses the bus once start() has taken it.
 static uint8_t gaugeAddress;
@@ -97,16 +81,6 @@ constexpr uint64_t pumpPeriodMs = 250;
 // every change of the input, over 40 a second on a weak source (#618).
 constexpr uint64_t notifiedPeriodMs = 250;
 
-extern "C" void sm8750_usbc_observation(Sm8750UsbcObservation *out) {
-    IOLock *lock = __atomic_load_n(&snapshotLock, __ATOMIC_ACQUIRE);
-    *out = {};
-    if (!lock) return;
-    uint32_t pd;
-    if (sm8750_qrtr_charger_pd(&pd) != pdUp) return;
-    IOLockLock(lock);
-    if (runtime.up && pd == observationPD) *out = observation;
-    IOLockUnlock(lock);
-}
 
 // Every field, so a change of any reaches the other side: a field added to ChargePump.h is added here too.
 static void wakePump() {
@@ -143,30 +117,6 @@ extern "C" void erhai_power_pen_detach(void) {
     __atomic_store_n(&penLink.wake, nullptr, __ATOMIC_SEQ_CST);
     // Drain any in-progress wake callback using the same 10 us spin as erhai_power_pump_detach (ErhaiPower.cpp).
     while (__atomic_load_n(&penLink.calls, __ATOMIC_SEQ_CST)) IODelay(10);
-}
-extern "C" bool sm8750_usbc_wake_attach(void (*wake)(void *), void *ctx) {
-    return usbcWake.attach(wake, ctx);
-}
-
-static uint64_t uptimeMs() {
-    uint64_t ns;
-    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
-    return ns / 1000000;
-}
-// Time asleep since the last call. uptimeMs() stands still meanwhile, so no deadline or time stamp moves.
-static uint64_t sleptMs() {
-    static uint64_t seen;
-    const uint64_t awakeFor = mach_absolute_time();
-    uint64_t ns;
-    absolutetime_to_nanoseconds(mach_continuous_time() - awakeFor, &ns);
-    const uint64_t total = ns / 1000000, slept = total - seen;
-    if (slept < 100) return 0;   // the clocks are read one after the other
-    seen = total;
-    return slept;
-}
-static void signal() {
-    runtime.wake = true;
-    IOLockWakeup(runtime.lock, &runtime.wake, true);
 }
 static void wakeWorker() {
     IOLock *lock = __atomic_load_n(&snapshotLock, __ATOMIC_ACQUIRE);
@@ -247,43 +197,6 @@ extern "C" void erhai_power_pen_hboost_state(PenHboostState *out) {
     *out = penLink.bridge.snapshot();
     IOLockUnlock(lock);
 }
-// The USB-C port's owner (Sm8750AdspContract.h).
-static struct {
-    bool (*event)(void *context, const uint8_t *data, uint32_t length);
-    void *context;
-    bool done;
-} portOwner;
-extern "C" void sm8750_port_events(bool (*event)(void *context, const uint8_t *data, uint32_t length), void *context) {
-    portOwner.context = context;
-    __atomic_store_n(&portOwner.event, event, __ATOMIC_RELEASE);
-}
-extern "C" void sm8750_port_done(void) {
-    __atomic_store_n(&portOwner.done, true, __ATOMIC_RELEASE);
-    IOLockLock(runtime.lock);
-    signal();
-    IOLockUnlock(runtime.lock);
-}
-static void link(void *, int up) {
-    IOLockLock(runtime.lock);
-    if (runtime.up != bool(up)) { runtime.up = up; ++runtime.epoch; }
-    signal();
-    IOLockUnlock(runtime.lock);
-}
-static void receive(void *, const uint8_t *bytes, uint32_t size) {
-    if (!bytes || size < 12 || size > sizeof(Frame::bytes)) return;
-    uint32_t owner = pbat_le32(bytes), generation;
-    if ((owner != PBM_OWNER && owner != SM8750_CONTRACT_OWNER &&
-         owner != USBC_PAN_OWNER && owner != kPenHboostOwner) ||
-        sm8750_qrtr_charger_pd(&generation) != pdUp) return;
-    IOLockLock(runtime.lock);
-    if (runtime.up && runtime.count < slots) {
-        Frame &f = runtime.inbox[(runtime.head + runtime.count++) % slots];
-        f.epoch = runtime.epoch; f.pd = generation; f.size = size;
-        memcpy(f.bytes, bytes, size);
-    } else ++runtime.dropped;
-    signal();
-    IOLockUnlock(runtime.lock);
-}
 
 struct Session {
     uint32_t epoch, pd, completed, decided, decideAfter, setDone;
@@ -305,12 +218,6 @@ static OtgSource otg;
 constexpr uint32_t kOtgTag = LeverCount + 1;   // charge() tags its writes with the lever, from 1
 static bool usbDecided;            // the model has decided on the USB fields: its online stands for the source
 
-static void flag(const char *key, bool value) {
-    runtime.service->setProperty(key, value ? kOSBooleanTrue : kOSBooleanFalse);
-}
-static void number(const char *key, uint64_t value, unsigned bits = 32) {
-    runtime.service->setProperty(key, value, bits);
-}
 static void clearMeasurements();
 static void connector(uint64_t now);
 static Facts facts(uint64_t now);

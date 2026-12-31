@@ -689,6 +689,11 @@ paths = ["drivers/soc/power/BatteryWire.h", "drivers/soc/power/tests/wire.c", "d
 run = "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/soc/power/protocol drivers/soc/power/tests/wire.c drivers/soc/power/protocol/BatteryBattmgr.c -o $OUT/t && $OUT/t"
 
 [[test]]
+name = "miro-mca"
+paths = ["drivers/soc/power/Mca.h", "drivers/soc/power/MiroPower.cpp", "drivers/soc/power/ErhaiGauge.h", "drivers/soc/power/compile.py", "drivers/soc/power/PowerSourceMap.h", "drivers/soc/power/tests/miro_mca_host.cpp", "boards/miro/board.toml"]
+run = "python3 drivers/soc/power/compile.py --header boards/miro/board.toml $OUT/ErhaiPowerBoard.h && c++ -std=c++17 -Wall -Wextra -Werror -I$OUT -Idrivers/soc/power -Idrivers/soc/power/protocol -Idrivers/soc/power/Sm8750Power drivers/soc/power/tests/miro_mca_host.cpp -o $OUT/mca && $OUT/mca"
+
+[[test]]
 name = "power-charge"
 paths = ["drivers/soc/power/", "drivers/board/erhai/charge/", "boards/erhai/board.toml"]
 run = "python3 drivers/soc/power/compile.py --header boards/erhai/board.toml $OUT/ErhaiPowerBoard.h && c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$OUT -Idrivers/soc/power -Idrivers/board/erhai/charge -Idrivers/soc/power/protocol drivers/soc/power/tests/charge.cpp -o $OUT/t && $OUT/t"

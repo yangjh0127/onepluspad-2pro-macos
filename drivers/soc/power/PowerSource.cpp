@@ -169,8 +169,13 @@ public:
         chargeReason(erhaipower::notChargingReason(p, view));
         setAtWarnLevel(r.warn);
         setAtCriticalLevel(r.critical);
+#ifdef ERHAI_MCA
+        OSString *device = OSString::withCString("bq27z561");
+        OSString *manufacturer = OSString::withCString("Xiaomi");
+#else
         OSString *device = OSString::withCString("oplus-battmgr");
         OSString *manufacturer = OSString::withCString("OnePlus");
+#endif
         property("DeviceName", device); property("Manufacturer", manufacturer);
         if (packSerial) property("Serial", packSerial);
         OSSafeReleaseNULL(device); OSSafeReleaseNULL(manufacturer);
@@ -263,6 +268,12 @@ public:
     }
     void stale() {
         updated = 0;
+#ifdef ERHAI_MCA
+        setExternalConnected(false);
+        setExternalChargeCapable(false);
+        setIsCharging(false);
+        property("AppleRawExternalConnected", kOSBooleanFalse);
+#endif
         reserveState = {};
         property("TelemetryValid", kOSBooleanFalse);
         chargeReason(0);

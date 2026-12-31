@@ -147,7 +147,11 @@ inline ReserveView reserve(Reserve &r, const PowerValues &p, uint64_t now) {
 // serial number. powerd keeps one health history per serial and the tablet has one internal pack, so the serial is a
 // constant: it is not derived from /chosen/unique-chip-id, the device's identity, which would then appear in every
 // battery report a user pastes. 22 characters, so powerd's Apple manufacture-date decoder (17 or 18) returns nil.
+#ifdef ERHAI_MCA
+constexpr char kPackSerial[] = "MIRO-K80P-BATTERY-PACK";
+#else
 constexpr char kPackSerial[] = "ERHAI-BATTERY-INTERNAL";
+#endif
 static_assert(sizeof(kPackSerial) - 1 == 22, "pack serial length");
 
 // Retains the last valid cycle count across transient F_SLOW timeouts/errors and ADSP transport resets.

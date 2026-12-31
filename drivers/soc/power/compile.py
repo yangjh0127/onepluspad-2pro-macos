@@ -26,18 +26,31 @@ def constant(kind, name, table, fields):
 
 def write_board_header(board_toml, output):
     board = tomllib.loads(board_toml.read_text())['power']
-    if board['battery_layout'] != 'oplus' or not 1 <= board['ucsi_connector'] <= 127:
+    if board['battery_layout'] not in ('oplus', 'mca') or not 1 <= board['ucsi_connector'] <= 127:
         raise ValueError('Unsupported battery layout or UCSI connector')
     gauge = board.get('gauge')
+    if board['battery_layout'] == 'mca' and (not gauge or not 0x08 <= gauge['address'] <= 0x77):
+        raise ValueError('MCA requires the AP fuel gauge and its 7-bit address')
     if gauge and len(gauge['pins']) != 2:
         raise ValueError('[power.gauge] pins must be SDA and SCL')
-    output.write_text('\n'.join([
+    header = [
         '// SPDX-License-Identifier: BSD-2-Clause-Patent',
         '// Generated from board.toml [power].',
         '#pragma once',
         '#include "ChargeBoard.h"',
         f'#define ERHAI_PMIC_CHANNEL {json.dumps(board["glink_channel"])}',
         f'#define ERHAI_UCSI_CONNECTOR {board["ucsi_connector"]}',
+    ]
+    if board['battery_layout'] == 'mca':
+        header.extend([
+            '#define ERHAI_MCA 1',
+            f'#define ERHAI_GAUGE_TLMM {gauge["tlmm"]:#x}ULL',
+            f'#define ERHAI_GAUGE_PINS {{{gauge["pins"][0]}, {gauge["pins"][1]}}}',
+            f'#define ERHAI_GAUGE_ADDRESS {gauge["address"]:#x}',
+            'namespace erhaipower { constexpr struct { int series; } kCell = {1}; }'])
+        output.write_text('\n'.join([*header, '']))
+        return board
+    output.write_text('\n'.join([*header,
         f'#define ERHAI_FIXED_PD_MV {board["fixed_pd_mv"]}',
         f'#define ERHAI_PD_INPUT_MAX_UA {board["fixed_pd_max_input_ua"]}',
         f'#define ERHAI_PUMP_SOURCE_5V_UA {board["pump_source_5v_input_ua"]}',
@@ -63,9 +76,10 @@ def main():
     board = write_board_header(drivers['BOARD']['TOML'], work / 'ErhaiPowerBoard.h')
     # BatteryLimit.h: by the pumps' charge curves, or by the stock table of a board that charges through the PMIC alone.
     limit = drivers['BOARD']['DRIVERS'] / 'charge' if 'pump' in board else here / 'wired'
+    owner = [here / 'MiroPower.cpp'] if board['battery_layout'] == 'mca' else [here / 'ErhaiPower.cpp', here / 'AppleSMCBridge.cpp']
     drivers['compile_driver'](
         'ErhaiPower',
-        [here / 'ErhaiPower.cpp', here / 'AppleSMCBridge.cpp', here / 'PowerSource.cpp', here / 'protocol/BatteryBattmgr.c'],
+        [*owner, here / 'PowerSource.cpp', here / 'protocol/BatteryBattmgr.c'],
         [here, here / 'protocol', work, here / 'Sm8750Power', limit, here.parents[1] / 'common/tlmm', drivers['INCLUDE']],
         ['U:TARGET_OS_OSX', 'TARGET_OS_OSX=1'], descriptor=here / 'ErhaiPower.json')
 
