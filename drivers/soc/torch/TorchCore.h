@@ -71,7 +71,7 @@ struct Survey {
   // The four-channel decode (meaningful with fourChannel).
   bool moduleEn() const { return reg[kRegModuleEn] & kModuleEnBit; }
   uint8_t chanEn() const { return reg[kRegChanEn] & 0x0f; }
-  bool lit() const { return moduleEn() && (chanEn() & kSm8750ChannelMask); }
+  bool lit(uint8_t channels) const { return moduleEn() && (chanEn() & channels); }
   ChannelView channel(unsigned ch) const
   {
     ChannelView v;
@@ -82,7 +82,7 @@ struct Survey {
     v.on = chanEn() & (1u << ch);
     return v;
   }
-  Faults faults() const { return decodeFaults(reg[kRegStatus1], reg[kRegStatus2], reg[kRegStatus3], kSm8750ChannelMask); }
+  Faults faults(uint8_t channels) const { return decodeFaults(reg[kRegStatus1], reg[kRegStatus2], reg[kRegStatus3], channels); }
 };
 
 inline Survey survey(const Bus &bus, bool stopOnFailure = false)
@@ -122,8 +122,8 @@ inline Survey survey(const Bus &bus, bool stopOnFailure = false)
 }
 
 // Why level 2 must not write, or nullptr. ownerEe: the owner of the flash APID (cnfg); the arbiter drops another EE's writes.
-// channels: the channels this driver drives (kSm8750ChannelMask normally; the probe may name another pair).
-inline const char *writeRefusal(const Survey &s, int apid, uint32_t ownerEe, uint8_t channels = kSm8750ChannelMask)
+// channels: the channels this board's lamp wires (board.toml [adt.chosen.erhai-torch] channel-mask).
+inline const char *writeRefusal(const Survey &s, int apid, uint32_t ownerEe, uint8_t channels)
 {
   if (apid < 0) return "the flash module's PPID 0x1ee is not in the SPMI arbiter's APID map";
   if (ownerEe != 0) return "the flash APID belongs to another execution environment (owner EE is not 0): the arbiter refuses our writes";
@@ -177,19 +177,19 @@ inline void formatFaults(const Faults &f, char *out, unsigned size)
 }
 
 constexpr unsigned kDefaultLevel = 0;
-// sm8750-erhai.dts: two LED pairs, led-max-microamp 500000 each. An on without its own current lights the full rating; torch mode
-// has no safety timer (Linux qcom-flash-led sets none either), so a request without a duration stays on until turned off.
-constexpr unsigned kHardMaxMa = kFactoryTorchMaxMa;
-constexpr unsigned kOnMa = kHardMaxMa;
+// A board's lamp wires some of the module's sinks (Lamp in FlashHw.h). An on without its own current lights the lamp's full
+// rating; torch mode has no safety timer (Linux qcom-flash-led sets none either), so a request without a duration stays on
+// until turned off.
 // leds-qcom-flash.c: the lowest over-temperature thresholds of the four-channel module (OTST1 3 on revision 0x01, else 0; OTST2
 // 0) and the total current allowed when the module reports OTST1 or OTST2 at them.
 constexpr uint8_t kRevisionV0p1 = 0x01, kOtst1MinV0p1 = 3, kOtst1Min = 0, kOtst2Min = 0;
 constexpr unsigned kOtst1CeilingMa = 1000, kOtst2CeilingMa = 500;
-inline unsigned clampMa(unsigned ma, unsigned maxMa)
+inline unsigned clampMa(unsigned ma, unsigned maxMa, const Lamp &lamp)
 {
-  if (maxMa > kHardMaxMa) maxMa = kHardMaxMa;
-  if (maxMa < kTorchMinMa) maxMa = kTorchMinMa;
-  return ma < kTorchMinMa ? kTorchMinMa : ma > maxMa ? maxMa : ma;
+  const unsigned minMa = torchMinMa(lamp.mask);
+  if (maxMa > lamp.maxMa) maxMa = lamp.maxMa;
+  if (maxMa < minMa) maxMa = minMa;
+  return ma < minMa ? minMa : ma > maxMa ? maxMa : ma;
 }
 
 // Clamp at the ABI width so oversized arguments cannot wrap to OFF or to the default timeout.
@@ -210,6 +210,8 @@ class Controller {
   Controller() = default;
   explicit Controller(const Bus &bus) { setBus(bus); }
   void setBus(const Bus &bus) { bus_ = bus; }
+  void setLamp(const Lamp &lamp) { lamp_ = lamp; }
+  const Lamp &lamp() const { return lamp_; }
 
   // The survey's bytes as the last known values (a masked write whose read fails merges into these, so off() still writes).
   void seed(const Survey &s)
@@ -250,14 +252,15 @@ class Controller {
   }
 
  public:
-  // Torch on at itarget over the channels of mask (one bit a channel, erhai's pair by default), with Linux's torch settings:
+  // Torch on at itarget over the channels of mask (one bit a channel, the board's lamp by default), with Linux's torch settings:
   // software strobe, 5 mA steps, no safety timer, the clamp set for maxMa. Stops at the first failure; the caller runs off().
-  StepResult on(uint8_t itarget, uint8_t clamp, uint8_t mask = kSm8750ChannelMask)
+  StepResult on(uint8_t itarget, uint8_t clamp, uint8_t mask = 0)
   {
     StepResult r;
+    if (!mask) mask = lamp_.mask;
     if (!allowChannels(r, mask)) return r;
     if (!channelsAvailable(r, mask)) return r;
-    const uint8_t maxItarget = maxItargetForMask(mask, kTorchStepUa, kHardMaxMa);
+    const uint8_t maxItarget = maxItargetForMask(mask, kTorchStepUa, lamp_.maxMa);
     if (clamp > maxItarget) clamp = maxItarget;
     if (itarget > clamp) itarget = clamp;
     bool ok = put(r, kRegChanEn, mask, 0) && put(r, kRegModuleEn, kModuleEnBit, 0);
@@ -293,9 +296,10 @@ class Controller {
   }
 
   // Torch off: channels, module, current to the lowest step. Every step is tried even after a failure.
-  StepResult off(uint8_t mask = kSm8750ChannelMask)
+  StepResult off(uint8_t mask = 0)
   {
     StepResult r;
+    if (!mask) mask = lamp_.mask;
     if (!allowChannels(r, mask)) return r;
     putMasked(r, kRegChanEn, mask, 0, true);
     putMasked(r, kRegModuleEn, kModuleEnBit, 0, true);
@@ -329,17 +333,17 @@ class Controller {
  private:
   bool authorized(uint8_t reg, uint8_t mask) const
   {
-    if (reg == kRegChanEn || reg == kRegIres) return (mask & ~channels_) == 0;
+    if (reg == kRegChanEn || reg == kRegIres) return (mask & ~lamp_.mask) == 0;
     constexpr uint8_t bases[] = {kRegTimer0, kRegItarget0, kRegStrobe0};
     for (const uint8_t base : bases) {
-      if (reg >= base && reg < base + kChannels4ch) return channels_ & (1u << (reg - base));
+      if (reg >= base && reg < base + kChannels4ch) return lamp_.mask & (1u << (reg - base));
     }
     return true;
   }
 
   bool allowChannels(StepResult &r, uint8_t mask) const
   {
-    if (mask && !(mask & ~channels_)) return true;
+    if (mask && !(mask & ~lamp_.mask)) return true;
     ++r.refused;
     return fail(r, kRegChanEn, mask, 0, "the channel mask is outside the authorized set");
   }
@@ -357,10 +361,8 @@ class Controller {
 
   static uint8_t maxItargetForMask(uint8_t mask, unsigned stepUa, unsigned maxMa)
   {
-    unsigned channels = 0;
-    for (unsigned ch = 0; ch < kChannels4ch; ++ch) channels += (mask >> ch) & 1u;
-    // Keep the pair's per-channel ceiling even when a single channel is selected.
-    if (channels < kSm8750Channels) channels = kSm8750Channels;
+    const unsigned channels = lampChannels(mask);
+    if (!channels) return 0;
     return uint8_t(maxMa * 1000 / (channels * stepUa) - 1);
   }
 
@@ -381,7 +383,7 @@ class Controller {
     return false;
   }
   Bus bus_;
-  static constexpr uint8_t channels_ = kSm8750ChannelMask;
+  Lamp lamp_{};
   uint8_t cache_[256] = {};
   bool known_[256] = {};
 };
@@ -420,8 +422,8 @@ inline Reason supplyFault(uint8_t status2)
 }
 
 // The module's own protection decides: a known trip takes precedence over unreadable fields. An open channel is not a trip:
-// erhai's second LED (<2 3>) reads open with the real-time fault bit set while lit under Linux, which reads only the short bits.
-inline Reason judge(const Controller::Live &l, unsigned &unreadable, uint8_t mask = kSm8750ChannelMask)
+// On erhai the second LED (<2 3>) reads open with the real-time fault bit set while lit under Linux, which reads only the short bits.
+inline Reason judge(const Controller::Live &l, unsigned &unreadable, uint8_t mask)
 {
   if (l.statusOk) {
     const Reason supply = supplyFault(l.status2);
@@ -442,15 +444,15 @@ inline Reason judge(const Controller::Live &l, unsigned &unreadable, uint8_t mas
 class Torch {
  public:
   Torch() = default;
-  explicit Torch(const Bus &bus) { configure(bus); }
-  void configure(const Bus &bus) { ctl_.setBus(bus); }
+  explicit Torch(const Bus &bus, const Lamp &lamp) { configure(bus, lamp); }
+  void configure(const Bus &bus, const Lamp &lamp) { ctl_.setBus(bus); ctl_.setLamp(lamp); }
 
   struct Outcome {
     bool lit = false;           // the torch is on after this
     unsigned ma = 0;
     Reason reason = Reason::none;   // why it is off (or why an on was refused)
     StepResult steps;           // the writes of this action
-    unsigned ceilingMa = kHardMaxMa;   // the thermal derating's allowance for this on
+    unsigned ceilingMa = 0;     // the thermal derating's allowance for this on
     bool cleanedUp = false;
     StepResult cleanup;         // explicit off after a failed activation
     bool sampled = false;
@@ -464,7 +466,7 @@ class Torch {
     if (!s.moduleEn() && !s.chanEn()) return {};
     if (operational()) return turnOff(nowMs, Reason::bootFoundOn);
     // Startup may finish surveying while the power callback has control blocked.
-    mask_ = kSm8750ChannelMask;
+    mask_ = ctl_.lamp().mask;
     lastReason_ = Reason::bootFoundOn;
     return {};
   }
@@ -474,6 +476,7 @@ class Torch {
   {
     if (!ma) return turnOff(nowMs, offReason);
     Outcome o;
+    o.ceilingMa = ctl_.lamp().maxMa;
     Reason refused = Reason::none;
     if (powerBlock_ != Reason::none) refused = powerBlock_;
     else if (needsOff()) {
@@ -493,9 +496,12 @@ class Torch {
       o.reason = Reason::writeFailed;
       return o;
     }
-    const uint8_t itarget = itargetForMa(clampMa(ma, o.ceilingMa));
-    mask_ = kSm8750ChannelMask;
-    o.steps = ctl_.on(itarget, clampForMa(kHardMaxMa));
+    const Lamp &lamp = ctl_.lamp();
+    const unsigned channels = lampChannels(lamp.mask);
+    if (!channels) { o.reason = Reason::writeFailed; return o; }
+    const uint8_t itarget = itargetForMa(clampMa(ma, o.ceilingMa, lamp), channels);
+    mask_ = lamp.mask;
+    o.steps = ctl_.on(itarget, clampForMa(lamp.maxMa, channels));
     o.steps.writes += derate.writes;
     o.steps.readbacks += derate.readbacks;
     unsigned unreadable = 0;
@@ -503,7 +509,7 @@ class Torch {
     if (o.steps.ok) {
       o.live = ctl_.live();
       o.sampled = true;
-      bad = judge(o.live, unreadable);
+      bad = judge(o.live, unreadable, mask_);
       if (bad == Reason::none && !o.live.ok) bad = Reason::statusUnreadable;
     }
     if (bad != Reason::none) {
@@ -513,7 +519,7 @@ class Torch {
       return o;
     }
     lit_ = true;
-    ma_ = maForItarget(itarget);
+    ma_ = maForItarget(itarget, channels);
     itarget_ = itarget;
     unreadable_ = 0;
     deadlineMs_ = seconds ? nowMs + uint64_t(seconds) * 1000 : UINT64_MAX;
@@ -549,7 +555,7 @@ class Torch {
   Outcome turnOff(uint64_t, Reason why)
   {
     Outcome o;
-    if (!mask_) mask_ = kSm8750ChannelMask;
+    if (!mask_) mask_ = ctl_.lamp().mask;
     o.steps = ctl_.off(mask_);
     if (!o.steps.ok) {
       const StepResult first = o.steps;
@@ -584,11 +590,13 @@ class Torch {
   // One line for the sm8750-torch-state property and the log.
   void describe(uint64_t nowMs, char *out, unsigned size) const
   {
+    const unsigned channels = lampChannels(ctl_.lamp().mask);
+    const unsigned per = channels ? ma_ / channels : 0;
     if (lit_ && deadlineMs_ != UINT64_MAX) {
       const uint64_t left = deadlineMs_ > nowMs ? (deadlineMs_ - nowMs + 999) / 1000 : 0;
-      snprintf(out, size, "on %u mA (4 x %u mA, itarget %u), off in %llu s", ma_, ma_ / 4, itarget_, (unsigned long long)left);
+      snprintf(out, size, "on %u mA (%u x %u mA, itarget %u), off in %llu s", ma_, channels, per, itarget_, (unsigned long long)left);
     } else if (lit_) {
-      snprintf(out, size, "on %u mA (4 x %u mA, itarget %u)", ma_, ma_ / 4, itarget_);
+      snprintf(out, size, "on %u mA (%u x %u mA, itarget %u)", ma_, channels, per, itarget_);
     } else if (needsOff()) {
       snprintf(out, size, "off unconfirmed (%s)", reasonName(lastReason_));
     } else if (lastReason_ == Reason::none) {

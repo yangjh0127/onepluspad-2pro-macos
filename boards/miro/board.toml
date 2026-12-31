@@ -197,11 +197,13 @@ connectors = [
 ]
 
 # Stock miro DTB spmi@c42d000 reg-names cnfg/core/chnls/obsrvr and the pm8550@1 flash_led@ee00 node.
+# The dtbo qcom,camera-flash0 torch-source names torch_0 and torch_1 (0x6b8, 0x6b9), each qcom,max-current-ma 125 mA;
+# leds-qti-flash.c reads qcom,max-current-ma as the per-node rating, so the lamp is channels 0 and 1 at 250 mA in all.
 [adt.chosen.erhai-torch.u64]
 sid = 1
 base = 0xee00
-channel-mask = 0x0f
-max-milliamps = 1000
+channel-mask = 0x03
+max-milliamps = 250
 spmi-core = 0x0c400000
 spmi-config = 0x0c42d000
 spmi-observer = 0x0c440000

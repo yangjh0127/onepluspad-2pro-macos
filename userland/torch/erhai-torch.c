@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // erhai-torch: the rear torch from the tablet's macOS. Talks to the Sm8750Torch kext through its IORegistry properties; the kext
 // checks the caller is root or the console user and does every hardware check itself (limits, read-back, time limit, the module's faults).
-//   erhai-torch on [MA [SECONDS]]   on at MA mA (default: the 1000 mA rating) for SECONDS s (default: until turned off)
+//   erhai-torch on [MA [SECONDS]]   on at MA mA (default: the lamp's rating) for SECONDS s (default: until turned off)
 //   erhai-torch off
 //   erhai-torch toggle
 //   erhai-torch status              (also without arguments)

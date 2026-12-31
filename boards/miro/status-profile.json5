@@ -58,8 +58,9 @@
       iokit: "Sm8750Torch",
       set: "sm8750-torch-set",
       level: "sm8750-torch-ma",
-      // mA in all, in the driver's 20 mA steps up to the LEDs' rating.
-      levels: [100, 300, 600, 1000],
+      // mA in all, in the driver's 10 mA steps up to the LEDs' rating (stock dtbo qcom,torch_0/1
+      // max-current-ma 125 mA each: 250 mA in all).
+      levels: [100, 200, 250],
     },
   ],
   boot_switch: {
