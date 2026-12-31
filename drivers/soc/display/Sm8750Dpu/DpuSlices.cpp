@@ -96,8 +96,7 @@ void readSliceArgs()
 {
   if (gArgsRead) return;
   gA = readStartupArgs(PE_parse_boot_argn, PE_parse_boot_arg_str);
-  // XN242 inherits the firmware video timing; KTZ8868 owns panel blanking. A command-mode panel is this driver's: its refresh rate, its
-  // brightness and its sleep are DCS.
+  // Command panels use DCS for brightness and sleep. Only an identified panel gets a mode switch.
   gA.panel = kPanelCommand;
   if (kPanelCommand) gA.pcc = 0;   // the colour goes through Night Shift's transaction, under the flips' lock
   if (gA.level >= 2) gA.ahbVote = 1;
@@ -579,15 +578,18 @@ void lightUpdate()
   IOLockUnlock(gLock);
 }
 
+#if SM8750_DPU_MODE_SWITCH
 uint32_t framesIn(uint32_t ms)
 {
   const uint32_t first = gIo.rd(command::kTearPointer) >> 16;
   IOSleep(ms);
   return uint16_t((gIo.rd(command::kTearPointer) >> 16) - first);
 }
+#endif
 
 void panelStart()
 {
+#if SM8750_DPU_MODE_SWITCH
   const char *why = gPanel.identify();
   const uint8_t *id = gPanel.identity;
   static_assert(sizeof gPanel.identity == 4, "the line below");
@@ -599,6 +601,7 @@ void panelStart()
     told("refresh", gPanel.setMode(0));
     note("panel: %u Hz: %u frames of its own in 1 s, %u before", kModes[0].hz, framesIn(1000), before);
   }
+#endif
   lightUpdate();
   backlightStart(gService, kBrightnessDefault);
   for (unsigned k = 0; k < gA.panelTest; ++k) {

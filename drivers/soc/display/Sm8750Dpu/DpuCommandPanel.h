@@ -16,6 +16,7 @@
 namespace sm8750dpu {
 namespace panel {
 
+#if SM8750_DPU_MODE_SWITCH
 constexpr uint32_t kDcsMaxReturnSize = 0x37, kDcsRead = 0x06;   // MIPI DSI data types
 constexpr uint32_t kHeaderLast = 1u << 31, kHeaderReply = 1u << 29;   // dsi_host.c dsi_cmd_dma_add
 constexpr uint32_t kReplyOneByte = 0x21;   // MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE
@@ -37,6 +38,7 @@ inline bool transaction(const uint8_t *commands, unsigned count, Packet *out)
   *out = all;
   return all.bytes != 0;
 }
+#endif
 
 // Straight lines between the board's points, and never dark: nobody finds the slider again on a black screen.
 constexpr unsigned kLuminanceCount = sizeof kLuminance / sizeof kLuminance[0];
@@ -67,6 +69,8 @@ class CommandPanel {
   constexpr CommandPanel(Io &i, Link &l) : io(i), link(l) {}
 
   bool isOff = false;   // the panel was told to turn off
+
+#if SM8750_DPU_MODE_SWITCH
   uint8_t identity[sizeof kPanelIdentity / sizeof kPanelIdentity[0]] = {};   // what it answered
   bool known = false;   // ... as the board says: the refresh rate's commands, a vendor's own, are this panel's
 
@@ -85,7 +89,7 @@ class CommandPanel {
   const char *setMode(unsigned m)
   {
     Packet pk;
-    if (!known) return kUnknown;
+    if (!known) return "not the board's panel";
     if (!transaction(kModeSwitch[m].commands, kModeSwitch[m].count, &pk)) return "the switch does not fit the command FIFO";
     if (!link.stop()) return kBusy;
     const char *why = send(pk, false);
@@ -93,6 +97,8 @@ class CommandPanel {
     link.resume();
     return why;
   }
+#endif
+
   const char *setBrightness(uint32_t level)
   {
     const uint8_t bytes[] = {kBrightnessCommand, uint8_t(level >> 8), uint8_t(level)};
@@ -133,7 +139,7 @@ class CommandPanel {
  private:
   Io &io;
   Link &link;
-  static constexpr const char *kBusy = "the link is not free", *kUnknown = "not the board's panel";
+  static constexpr const char *kBusy = "the link is not free";
 
   const char *send(const Packet &pk, bool lowPower)
   {
@@ -142,6 +148,7 @@ class CommandPanel {
     const Sent s = sendPacket(io, pk, uint8_t(pk.words[0]), o, true);
     return s.ok ? nullptr : s.why;
   }
+#if SM8750_DPU_MODE_SWITCH
   // One DCS register, in low power (msm dsi_host.c msm_dsi_host_cmd_rx).
   const char *read(uint8_t reg, uint8_t *value)
   {
@@ -160,6 +167,7 @@ class CommandPanel {
     *value = uint8_t(reply >> 16);
     return nullptr;
   }
+#endif
 };
 
 }  // namespace panel

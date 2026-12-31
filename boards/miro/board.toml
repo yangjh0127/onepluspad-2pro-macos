@@ -279,6 +279,17 @@ mode = "command"
 # per packet, block prediction.
 dsc = { version = [1, 2], bpc = 10, bpp = 8, slice = [720, 20], slices_per_link = 2, block_prediction = true }
 
+# Both O11U 42 02 panels use DCS 51, high byte first (stock DTBO fragment 73,
+# HBM off: 51 15 54 for factory level 0x1554). Keep the refresh timing the bootloader selected.
+[display.panel.brightness]
+command = 0x51
+default = 0x266 # mdss-brightness-init-level
+# Stock product/etc/displayconfig/display_id_*.xml: normal brightness ends at
+# 0.249963433 of 0x3fff. Interpolate (14, 2 nits) to (12285, 1800 nits)
+# at the panel's minimum (15) and the last normal level (4095).
+max = 4095
+nits = [[15, 2.15], [4095, 600]]
+
 [[display.panel.modes]]
 hz = 120
 horizontal_per_link = [8, 12, 8]
@@ -320,11 +331,28 @@ vendor_id = 0x610
 product_id = 0x4202
 logical_sizes = [[720, 1600]]
 
-# MiCode/kernel_devicetree 8f4ce6c78e586d82d5459691012aa20ec072af40, qcom/sun.dtsi
-# adspslpi_mem. Only the reservation is needed for the console probe.
+# Stock vendor_boot FDT: adspslpi, q6_adsp_dtb, smem, aop_cmd_db and soccp.
+# SMEM takes TCSR lock 3 (syscon@1f40000 + 3 * 0x1000). The AP uses
+# ipcc@406000, power-controller@c300000 and apps_rsc DRV2 with TCS at +0xd00.
 [adsp]
 image_base = 0x9ee00000
 image_size = 0x4580000
+dtb_base = 0x9ed80000
+dtb_size = 0x80000
+smem = 0x81d00000
+smem_size = 0x200000
+mutex = 0x01f43000
+ipcc = 0x00406000
+aoss = 0x0c300000
+rsc_drv = 0x16520000
+rsc_tcs_offset = 0xd00
+cmd_db = 0x81c60000
+cmd_db_size = 0x20000
+soccp_base = 0x9ec00000
+soccp_size = 0x180000
+# PMK8550 SDAM2 (pmk8550.dtsi sdam@7100): the SoCCP startup marker follows
+# the Stage 0 request at 0x50..0x51, before wr_thermal-flag at 0x58.
+soccp_sdam_offset = 0x52
 
 [desktop]
 # Keyboard types written to /Library/Preferences/com.apple.keyboardtype.plist, keyed "<ProductID>-<VendorID>-0".

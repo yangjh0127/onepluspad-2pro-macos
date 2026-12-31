@@ -29,12 +29,8 @@ def cold_start(panel):
         f'constexpr unsigned kPanelOnCount = {len(on)};', *packets('kPanelOn', on)]
 
 
-def command_mode(panel):
-    """What a command-mode panel is told over DCS: which panel answers, its refresh rate and its brightness."""
-    brightness = panel['brightness']
-    points = brightness['nits']
-    if points != sorted(points) or points[-1][0] != brightness['max'] or not points[0][0] < brightness['default'] < brightness['max']:
-        raise ValueError('[display.panel.brightness]: nits rise with the level and end at max; default lies between')
+def mode_switches(panel):
+    """Only identified panels take the vendor commands that change refresh rate."""
     modes = panel['modes']
     return [
         'struct Identity { uint8_t reg, value; };',
@@ -43,7 +39,18 @@ def command_mode(panel):
         *(line for i, mode in enumerate(modes) for line in packets(f'kModeSwitch{i}', mode['switch'])),
         'struct ModeSwitch { const uint8_t *commands; unsigned count; };',
         'constexpr ModeSwitch kModeSwitch[] = {'
-        + ', '.join(f'{{kModeSwitch{i}, {len(mode["switch"])}}}' for i, mode in enumerate(modes)) + '};',
+        + ', '.join(f'{{kModeSwitch{i}, {len(mode["switch"])}}}' for i, mode in enumerate(modes)) + '};']
+
+
+def command_mode(panel):
+    """DCS brightness also works at the timing left by the bootloader."""
+    brightness = panel['brightness']
+    points = brightness['nits']
+    if points != sorted(points) or points[-1][0] != brightness['max'] or not points[0][0] < brightness['default'] < brightness['max']:
+        raise ValueError('[display.panel.brightness]: nits rise with the level and end at max; default lies between')
+    return [
+        f'#define SM8750_DPU_MODE_SWITCH {int("identity" in panel)}',
+        *(mode_switches(panel) if 'identity' in panel else []),
         f'constexpr uint8_t kBrightnessCommand = {brightness["command"]:#04x};',
         f'constexpr uint32_t kBrightnessDefault = {brightness["default"]}u;',
         '// Luminance in 16.16 nits.', 'struct Luminance { uint32_t level, nits; };', 'constexpr Luminance kLuminance[] = {',
@@ -130,7 +137,7 @@ def generate(board):
     lines.append('};')
     if not command:
         lines.extend(cold_start(panel))
-    elif 'identity' in panel:
+    elif 'brightness' in panel or 'identity' in panel:
         lines.extend(command_mode(panel))
     return '\n'.join([*lines, '} // namespace sm8750dpu', ''])
 
