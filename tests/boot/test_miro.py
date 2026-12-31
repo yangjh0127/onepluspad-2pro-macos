@@ -118,6 +118,37 @@ static_assert(kPanelLinks == 1 && kPanelCommand && kModes[0].hz == 120);
         self.assertIn(b'GPIO98 cfg=', shim)
         self.assertIn(b'xiaomi,miboard-id', shim)
 
+    def test_board_rtc_sleep_and_reset_args(self):
+        # The RTC and reset-cause boot arguments exist only for a board whose board.toml has these
+        # sections; the SDAM bytes they name must stay clear of each other and of the stock cells.
+        raw = tomllib.loads((BOARD / 'board.toml').read_text())
+        build = runpy.run_path(str(ROOT / 'tools/build'))
+        build['boot_arguments'].__globals__['wifi_country'] = lambda output: 'CN'
+        args = build['boot_arguments'](Path('/none'), True).split()
+        self.assertIn('sm8750-rtc=1', args)
+        self.assertIn(f'sm8750-rtc-sdam-offset={raw["rtc"]["sdam_offset"]:#x}', args)
+        self.assertIn(f'erhai-reset-cause-sdam={raw["sleep"]["sdam_poll_offset"] + 6:#x}', args)
+        self.assertNotIn('erhai-panic-record', ' '.join(args))
+        taken = {
+            'boot request': (raw['boot']['stage0']['sdam_offset'], 2),
+            'boot stage': (raw['boot']['stage0']['sdam_stage_offset'], 2),
+            'sleep forensics': (raw['sleep']['sdam_poll_offset'], 8),
+            'RTC offset': (raw['rtc']['sdam_offset'], 4),
+            'reboot reason': (raw['boot']['menu']['reboot_reason_offset'], 1),
+        }
+        # Stock sdam@7100 cells (restart@48, wr_thermal-flag@58, alarm-log@76..0x7b, fmd-*@9a/9c/9f/a2).
+        # The reboot reason is the restart@48 cell itself, so only the other cells must stay clear.
+        stock = {0x58, *range(0x76, 0x7C), 0x9A, 0x9C, 0x9F, 0xA2}
+        seen = {}
+        for name, (first, count) in taken.items():
+            span = set(range(first, first + count))
+            self.assertTrue(span <= set(range(0x40, 0x80)), name)
+            if name != 'reboot reason':
+                self.assertFalse(span & stock, name)
+            self.assertFalse(span & set(seen), f'{name} overlaps {seen}')
+            for i in span:
+                seen[i] = name
+
 
 if __name__ == '__main__':
     unittest.main()

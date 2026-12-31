@@ -245,6 +245,24 @@ gpio_vol_down_bit = 0x00
 gpio_vol_up_bit = 0x01
 near_volume_bit = 0x04
 
+[rtc]
+# Linux rtc-pm8xxx offset cell and the kernel default SM8750_RTC_SDAM_OFFSET 0x72u
+# (kernel/patches/xnu-12377.121.6/sm8750/k27/0060-k27-sm8750-rtc-1-the-calendar-from-the-PMIC-RTC.patch);
+# miro's stock sdam@7100 cells are 0x48, 0x58, 0x76..0x7b, 0x9a, 0x9c, 0x9f, 0xa2 and its
+# [boot.stage0]/[sleep] take 0x50..0x51, 0x68..0x6f and 0x70..0x71, leaving 0x72..0x75 free.
+sdam_offset = 0x72
+
+[sleep]
+# pmk8550_sdam_2 nvmem 0x40..0x7f: 0x68..0x6f s2idle elapsed_s+poll_count (0x6e's high half is the
+# reset cause); the kernel default SM8750_SLEEP_SDAM_OFFSET. miro has no hall or keyboard-cover GPIO.
+sdam_poll_offset = 0x68
+
+[reset]
+# The high half of the sleep forensics' wake-reason byte ([sleep] sdam_poll_offset + 6). No
+# panic_record_offset: miro's ramoops is console (0x200000) then pmsg (0x200000) with no record-size
+# dmesg zone, so the panic record area would lie inside the console mirror.
+cause_record = true
+
 [display.panel]
 # Stock uefi.img Panel_O11U_42_02_0{a,b}_dsc_cmd.xml, Active Timing and DSI:
 # one command link, automatic refresh every TE. Both variants use this boot mode.
