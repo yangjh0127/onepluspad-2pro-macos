@@ -93,6 +93,11 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 '''
 
 [[test]]
+name = "touch-ft3683"
+paths = ["drivers/common/touch/", "drivers/board/miro/touch/"]
+run = "cc -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Idrivers/common/touch drivers/common/touch/tests/ft3683.c -o $OUT/t && $OUT/t"
+
+[[test]]
 name = "touch-irq"
 paths = ["drivers/board/erhai/touch/", "drivers/common/touch/board-header.py", "drivers/common/tlmm/", "drivers/common/irq/", "boards/erhai/board.toml"]
 run = '''

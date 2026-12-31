@@ -178,10 +178,16 @@ def main():
     shutil.copyfile(bm_src / "LinuxFdtTransplant.h", unixnu_lib / "LinuxFdtTransplant.h")
     shutil.copyfile(bm_src / "ErhaiBootBridge.c", unixnu_lib / "ErhaiBootBridge.c")
     if "touch" in board_cfg:
-        shutil.copyfile(bm_src / "ErhaiTouch.c", unixnu_lib / "ErhaiTouch.c")
-        for name in ("common/touch/TouchSpiTiming.h", "common/touch/TouchSpiTlmm.h", "board/erhai/touch/Nt36536Protocol.h"):
+        # The boards touch driver: the menu source and protocol follow the boards group; a controller with its own
+        # flash (FT3683) needs no firmware image.
+        touch_sources = {"ErhaiTouch": bm_src / "ErhaiTouch.c", "MiroTouch": bm_src / "MiroTouch.c"}
+        touch_name = next(name for name in touch_sources if name in board_files["GROUPS"]["touch"]["modules"])
+        shutil.copyfile(touch_sources[touch_name], unixnu_lib / "ErhaiTouch.c")
+        protocol = "common/touch/Ft3683Protocol.h" if touch_name == "MiroTouch" else "board/erhai/touch/Nt36536Protocol.h"
+        for name in ("common/touch/TouchSpiTiming.h", "common/touch/TouchSpiTlmm.h", protocol):
             shutil.copyfile(repo / "drivers" / name, unixnu_lib / Path(name).name)
-        (unixnu_lib / "TouchFirmware.h").write_text(render_touch_firmware(board_files))
+        if board_files["GROUPS"]["touch"].get("firmware"):
+            (unixnu_lib / "TouchFirmware.h").write_text(render_touch_firmware(board_files))
     else:
         shutil.copyfile(bm_src / "NoTouch.c", unixnu_lib / "ErhaiTouch.c")
     shutil.copyfile(bm_src / "PickerLogic.h", unixnu_lib / "PickerLogic.h")

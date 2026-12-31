@@ -271,6 +271,7 @@ cause_record = true
 model = "O11U 42 02 0a/0b"
 # Stock odm/etc/display O11U 0a and 0b Standard P3, D65 (Display P3, CSS Color 4).
 chromaticity = { red = [0.680, 0.320], green = [0.265, 0.690], blue = [0.150, 0.060], white = [0.3127, 0.3290] }
+size_mm = [70, 155]
 active = [1440, 3200]
 links = 1
 mode = "command"
@@ -303,6 +304,14 @@ off_ms = [0, 3, 3]
 sleep_out_ms = 120
 display_off_ms = 120
 sleep_in_ms = 120
+
+# Stock dtbo focaltech_ts@0 on qupv3_se2: pins 40-43, irq 162, reset 161, avdd GPIO 114, iovdd L12B,
+# spi-max-frequency 15000000. The controller has its own flash (no firmware download).
+[touch]
+tlmm = 0x0f100000
+spi_pins = [40, 41, 42, 43]
+irq = 162
+spi_max_hz = 15000000
 
 [display.hidpi]
 # Built-in vendor per NativeGopDisplay.cpp (SkyLight process_display_connect).

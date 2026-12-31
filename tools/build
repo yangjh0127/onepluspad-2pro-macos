@@ -855,6 +855,14 @@ def _partition_names():
     return runpy.run_path(str(REPO / 'tools/partition_names.py'))
 
 
+def _touch_protocols(board_cfg):
+    """The touch protocol headers the boot manager sources include: both boards' headers are under
+    firmware/boot-manager (ErhaiTouch.c and MiroTouch.c), so a board's firmware key covers both."""
+    if 'touch' not in board_cfg:
+        return []
+    return ['drivers/common/touch/Ft3683Protocol.h', 'drivers/board/erhai/touch/Nt36536Protocol.h']
+
+
 def firmware_version(esp):
     board = board_files()
     board_cfg = board['CONFIG']
@@ -876,13 +884,13 @@ def firmware_version(esp):
              'firmware/diagnostic/Banner.inf', 'boot/stage0/handoff.h', 'boot/guard/boot_guard.h',
              'tools/erhai-memory.py', 'firmware/erhai', 'firmware/boot-manager', 'boot/darwin/DarwinBoot',
              'drivers/common/touch/TouchSpiTiming.h', 'drivers/common/touch/TouchSpiTlmm.h',
-             'drivers/board/erhai/touch/Nt36536Protocol.h',
+             *_touch_protocols(board_cfg),
              *('boot/darwin/' + name for name in ('Handoff.h', 'MemoryHandoff.inc', 'DarwinLoader.c', 'DarwinLoader.inf',
                                                   'DarwinBundle.c', 'DarwinBundle.h', 'ErhaiMemoryFdt.h', 'ErhaiMemoryFdt.c'))]
     if esp:
         paths += ['tools/uefi-ufs-stage.py', 'drivers/soc/ufs/Erhai.h', 'drivers/soc/ufs/SmmuTakeover.h',
                   'drivers/common/smmu/SmmuAsid.h', 'firmware/ufs-loader']
-    touch_firmware = board['GROUPS']['touch']['firmware'] if 'touch' in board_cfg else []
+    touch_firmware = board['GROUPS']['touch'].get('firmware', []) if 'touch' in board_cfg else []
     return product_key([esp, PIN['container'], fw_board], board['FIRMWARE'] / 'SecParti.cfg', board['DTS'],
                        *(board['FIRMWARE'] / name for name in touch_firmware),
                        *board['UEFI_PATCHES'], *(REPO / path for path in paths))
